@@ -8,7 +8,8 @@ import { emit } from './events.ts';
  * Phones/tablets pair with a 6-digit code (or QR) and get their own revocable token,
  * so connecting a subscription once on the computer makes it available everywhere.
  */
-let pending: { code: string; expiresAt: number } | null = null;
+/** Codes still valid: two windows showing the pairing card (or a fresh code right after another) don't cancel each other. */
+let pending: { code: string; expiresAt: number }[] = [];
 let failures: number[] = [];
 
 /** Where the server is actually listening (set by startServer; --port / --local override the config). */
@@ -34,20 +35,22 @@ export function lanUrls(port = listening?.port ?? loadConfig().port): string[] {
  */
 export function startPairing(publicUrl: string | null = null): { code: string; expiresAt: string; urls: string[]; public: boolean } {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-  pending = { code, expiresAt: Date.now() + 5 * 60_000 };
+  const entry = { code, expiresAt: Date.now() + 5 * 60_000 };
+  pending = [...pending.filter((p) => p.expiresAt > Date.now()), entry].slice(-5);
   const bases = publicUrl ? [publicUrl] : lanUrls();
-  return { code, expiresAt: new Date(pending.expiresAt).toISOString(), urls: bases.map((u) => `${u}/#pair=${code}`), public: !!publicUrl };
+  return { code, expiresAt: new Date(entry.expiresAt).toISOString(), urls: bases.map((u) => `${u}/#pair=${code}`), public: !!publicUrl };
 }
 
 export function claimPairing(code: string, name: string): Device {
   const t = Date.now();
   failures = failures.filter((f) => t - f < 60_000);
   if (failures.length >= 10) throw new Error('Too many attempts, wait a minute');
-  if (!pending || pending.expiresAt < t || !safeEqual(code.trim(), pending.code)) {
+  const hit = pending.find((p) => p.expiresAt >= t && safeEqual(code.trim(), p.code));
+  if (!hit) {
     failures.push(t);
     throw new Error('Invalid or expired pairing code');
   }
-  pending = null;
+  pending = pending.filter((p) => p !== hit);
   const cfg = loadConfig();
   const device: Device = {
     id: randomUUID(),

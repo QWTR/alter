@@ -1878,6 +1878,8 @@ const de: Dict = {
   'settings.pairRenews': "A new code in {time}",
   'settings.pairViaLink': "Through the internet link: works on Wi-Fi and mobile data.",
   'settings.pairNoLink': "The internet link didn't open, so this code only works on the same Wi-Fi. Check the Settings → Internet tab.",
+  'pair.wrongTitle': "This code doesn't fit this computer",
+  'pair.wrongText': "The code works only on the computer that shows it, and this page belongs to {host}. On your computer open ALTTER → Settings → Devices → Connect a phone and scan the QR code: the phone connects to the right computer by itself.",
 };
 
 export default de;

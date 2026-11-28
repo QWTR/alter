@@ -1,10 +1,9 @@
 # ALTTER for Android
 
 A native app (Capacitor) that connects the phone to **ALTTER on your computer**. Everything — chats, memory, agents,
-files — stays on the computer; the app only shows it. The computer is reached:
-
-- through your relay (default `https://altter.v-room.app`, the VPS only forwards — it stores nothing), or
-- straight on the same Wi‑Fi (`http://192.168.x.x:7420`).
+files — stays on the computer; the app only shows it. The computer is reached
+through the internet link the computer opens (a quick link or your own relay). There is no built-in server: on first start the app asks
+for the QR code from ALTTER → Settings → Devices → Connect a phone and remembers that computer.
 
 When the computer is off the app shows a waiting screen and opens ALTTER by itself as soon as it is back.
 

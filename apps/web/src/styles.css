@@ -1320,6 +1320,8 @@ html.has-titlebar .sidebar { padding-top: 12px; }
 @media (hover: none) { .conv-row.armed .conv-del, .conv-row > .nav-item.active + .conv-del { display: inline-flex; } }
 
 /* ---------- QR scanner (pair a phone by pointing it at the computer) ---------- */
+.pair-wrong { padding: 14px; margin-bottom: 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--warn, #e6a23c) 45%, transparent); background: color-mix(in srgb, var(--warn, #e6a23c) 10%, transparent); }
+.pair-wrong p { margin: 4px 0 12px; }
 .pair-or { display: flex; align-items: center; gap: 12px; margin: 16px 0 12px; color: var(--faint); font-size: 12.5px; }
 .pair-or::before, .pair-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .qr-scan { position: fixed; inset: 0; z-index: 300; background: #000; color: #fff; overflow: hidden; }

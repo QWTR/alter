@@ -1878,6 +1878,8 @@ const pl: Dict = {
   'settings.pairRenews': "Nowy kod za {time}",
   'settings.pairViaLink': "Przez link internetowy: działa na Wi-Fi i na danych komórkowych.",
   'settings.pairNoLink': "Link internetowy się nie otworzył, więc ten kod działa tylko w tej samej sieci Wi-Fi. Sprawdź zakładkę Ustawienia → Internet.",
+  'pair.wrongTitle': "Ten kod nie pasuje do tego komputera",
+  'pair.wrongText': "Kod działa tylko na komputerze, który go pokazuje, a ta strona należy do {host}. Na swoim komputerze otwórz ALTTER → Ustawienia → Urządzenia → Połącz telefon i zeskanuj kod QR — telefon sam połączy się z właściwym komputerem.",
 };
 
 export default pl;
