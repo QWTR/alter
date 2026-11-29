@@ -6,15 +6,15 @@ import { api, invalidate, useData, type Status } from './api';
 const privateHost = (h: string) => /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
 
 /** The base URL for links to send, or '' while the internet link is still opening. */
-export function usePublicBase(active = true): string {
+export function usePublicBase(active = true, auto = true): string {
   const { data: st } = useData<Status & { publicUrl?: string | null }>(active ? '/api/status' : null, 5000);
   const tried = useRef(false);
   const own = location.protocol === 'https:' && !privateHost(location.hostname) ? location.origin : '';
   const base = (st?.publicUrl || '').replace(/\/+$/, '') || own;
   useEffect(() => {
-    if (!active || base || !st || st.you.kind !== 'computer' || tried.current) return;
+    if (!active || !auto || base || !st || st.you.kind !== 'computer' || tried.current) return;
     tried.current = true;
     api('/api/tunnel', { method: 'POST' }).catch(() => {}).finally(() => invalidate('/api/status'));
-  }, [active, base, st]);
+  }, [active, auto, base, st]);
   return useMemo(() => base, [base]);
 }

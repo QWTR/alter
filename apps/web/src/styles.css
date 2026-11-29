@@ -1832,6 +1832,8 @@ html.has-titlebar .sidebar { padding-top: 12px; }
   .ws-people .ws-person:nth-child(n+4) { display: none; }
 }
 .ws-main .chat { grid-template-columns: 1fr; }
+/* the live preview sits beside the chat in a workspace too (not under it) */
+@media (min-width: 821px) { .ws-main .chat.with-preview { grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.25fr); } .ws-main .chat.with-preview > .preview-pane { min-height: 0; height: 100%; } }
 .ws { height: calc(100dvh - var(--titlebar)); margin-top: var(--titlebar); }
 .ws-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }
 .ws-card { display: grid; gap: 14px; }
@@ -2315,3 +2317,11 @@ html, body, #root { overflow-x: clip; }
 .share-way .grow { display: grid; gap: 2px; min-width: 0; }
 .net-hosted { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
 .net-hosted > .row { width: 100%; }
+
+/* workspace invite: name · access · how long · create */
+.ws-invite-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.ws-invite-form .input.grow { flex: 1 1 160px; min-width: 0; }
+.ws-invite-form select.input { flex: 0 0 auto; width: auto; }
+.ws-row select.ws-sel { width: auto; max-width: 128px; height: 28px; padding: 0 6px; font-size: 12px; }
+.ws-row.faded { opacity: .55; }
+.share-way.on { border-color: var(--accent); background: var(--accent-soft); }

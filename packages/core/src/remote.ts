@@ -67,6 +67,14 @@ export function setRemoteSettings(patch: Partial<RemoteSettings>): RemoteSetting
   return next;
 }
 
+/** Can this mode connect with what is saved (address, key, token)? The quick link always can. */
+export function modeReady(s: RemoteSettings, mode: RemoteMode = s.mode): boolean {
+  if (mode === 'hosted') return !!(s.hostedUrl && s.hostedKey);
+  if (mode === 'relay') return !!(s.relayUrl && s.relayKey);
+  if (mode === 'cloudflare') return !!(s.cfToken && s.cfHostname);
+  return true;
+}
+
 /** What the UI may see (no secrets). */
 export const publicRemoteSettings = () => {
   const r = remoteSettings();
@@ -149,7 +157,9 @@ export function startTunnel(port: number): Promise<{ url: string | null; error?:
   if (link?.url) return Promise.resolve({ url: link.url });
   if (starting) return starting;
   stopTunnel();
-  const s = remoteSettings();
+  const saved = remoteSettings();
+  // a mode that is not set up yet (e.g. a permanent link still being bought) never leaves this ALTTER offline: the own server keeps working
+  const s = modeReady(saved) || !modeReady(saved, 'relay') ? saved : { ...saved, mode: 'relay' as RemoteMode };
   starting = (s.mode === 'hosted' ? startRelay(port, { ...s, relayUrl: s.hostedUrl, relayKey: s.hostedKey }, 'hosted') : s.mode === 'relay' ? startRelay(port, s) : startCloudflared(port, s)).finally(() => (starting = null));
   return starting;
 }

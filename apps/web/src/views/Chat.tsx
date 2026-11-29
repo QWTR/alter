@@ -744,7 +744,19 @@ export function ChatView() {
   };
   const userInitial = (guest ? guest.host : status?.settings.userName || 'You').slice(0, 1).toUpperCase();
   const canSend = !guest || guest.guestsCanSend;
-  const stop = () => (live?.remote ? api(`/api/room/${routeId}/stop`, { method: 'POST' }).catch(() => {}) : aborts.current[key]?.abort());
+  // stop always reaches the computer too (the answer runs there); when nothing runs there any more the end got lost
+  // (a reconnect, a closed tab): stop showing "thinking" instead of hanging forever
+  const stop = async () => {
+    const k = key;
+    const mine = aborts.current[k];
+    mine?.abort();
+    if (!routeId) return;
+    const r = await api<{ ok: boolean }>(`/api/room/${routeId}/stop`, { method: 'POST' }).catch(() => null);
+    if (!mine && !r?.ok) {
+      setLives((all) => { const { [k]: _, ...rest } = all; return rest; });
+      invalidate(`/api/conversations/${k}`, '/api/conversations');
+    }
+  };
   /** Interrupt and send this now (like a queued message in Claude Code). */
   const sendNow = (text?: string) => {
     if (text) setQueued((q) => ({ ...q, [key]: [text, ...(q[key] ?? []).filter((x) => x !== text)] }));

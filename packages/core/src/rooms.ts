@@ -186,7 +186,9 @@ export const isRunningIn = (conversationId: string) => !!rooms.get(conversationI
 /** Anyone in the room may stop the answer (it runs on the owner's computer either way). */
 export function stopRun(conversationId: string): boolean {
   const run = rooms.get(conversationId)?.run;
-  if (!run?.abort) return false;
-  run.abort.abort();
+  if (!run) return false;
+  run.abort?.abort();
+  // an AI process that ignores the stop must not keep the chat "thinking" forever: end it for everyone
+  setTimeout(() => { if (rooms.get(conversationId)?.run === run) runEvent(conversationId, 'error', { message: 'Stopped' }); }, run.abort ? 4000 : 0);
   return true;
 }

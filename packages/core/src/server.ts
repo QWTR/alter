@@ -39,7 +39,7 @@ import { serverPackageReady, serverSetupScript } from './serverPkg.ts';
 import { applyTeam, removeAgents, removeProjectAgents, removeTeam, squadProject, startSquad, stopSquad } from './squad.ts';
 import { CATALOG, forgetPluginStatus, installCustom, installFromCatalog, pluginStatus, publicPlugins, removePlugin, setPluginEnabled } from './plugins.ts';
 import { detectCli } from './providers/process.ts';
-import { buyHosted, cancelHostedPurchase, hostedAccount, hostedPortal, domainFor, ensureRelayKey, vpsSetupScript, publicRemoteSettings, publicUrl, RELAY_HEADER, setRemoteSettings, startTunnel, stopTunnel, tunnelStatus } from './remote.ts';
+import { buyHosted, cancelHostedPurchase, hostedAccount, hostedPortal, modeReady, remoteSettings, domainFor, ensureRelayKey, vpsSetupScript, publicRemoteSettings, publicUrl, RELAY_HEADER, setRemoteSettings, startTunnel, stopTunnel, tunnelStatus } from './remote.ts';
 import { authenticate, claimPairing, lanUrls, revokeDevice, setListening, startPairing } from './pairing.ts';
 import { createProject, deleteProject, getProject, listProjects, updateProject } from './projects.ts';
 import { addComment, addDepartment, addPerson, createTask, deleteDoc, deleteTask, departments, dropProjectMembers, getDoc, getTask, inviteMember, listComments, listDocs, listTasks, makeReport, memberByToken, membersOf, ownerActor, people, personActor, planTasks, publicMember, publicPerson, removeDepartment, removeMember, removePerson, rulesOf, saveDoc, setRules, startWorkspaceAutomations, tasksIcs, updateDepartment, updatePerson, updateTask, workspaceStats } from './workspace.ts';
@@ -482,7 +482,15 @@ route('GET', '/api/projects/:id/members', ({ params, auth }) => {
 route('POST', '/api/projects/:id/members', ({ params, body, auth }) => {
   ownerOnly(auth, 'invite people');
   if (!getProject(params[0])) notFound();
-  const m = inviteMember(params[0], String(body?.name ?? ''));
+  const m = inviteMember(params[0], String(body?.name ?? ''), { role: body?.role, access: body?.access, days: Number(body?.days) || 0 });
+  emit('workspace.changed', { projectId: params[0] });
+  return { ...publicMember(m), token: m.token };
+});
+route('PATCH', '/api/projects/:id/members/:mid', ({ params, body, auth }) => {
+  ownerOnly(auth, 'manage the team');
+  const p = people().find((x) => x.id === params[1] && x.projectIds.includes(params[0]));
+  if (!p) notFound();
+  const m = updatePerson(params[1], { role: body?.role, access: body?.access, ...(body?.days !== undefined ? { days: Number(body.days) || 0 } : {}) })!;
   emit('workspace.changed', { projectId: params[0] });
   return { ...publicMember(m), token: m.token };
 });
@@ -818,7 +826,10 @@ route('PUT', '/api/remote', ({ auth, body }) => {
   const before = publicRemoteSettings();
   setRemoteSettings(patch);
   // a changed address or key takes effect right away
-  if (tunnelStatus().running && (patch.mode !== before.mode || patch.relayUrl || patch.relayKey || patch.cfToken || patch.cfHostname)) stopTunnel();
+  // switching to a mode that cannot connect yet (no address/key, a link still being bought) keeps the working link up
+  const now = remoteSettings();
+  const live = tunnelStatus();
+  if (live.running && modeReady(now) && ((patch.mode && patch.mode !== live.mode) || patch.relayUrl || patch.relayKey || patch.cfToken || patch.cfHostname)) stopTunnel();
   return { ...publicRemoteSettings(), status: tunnelStatus() };
 });
 /** Improve prompt: rough draft → clear brief (fast model). */
@@ -1321,6 +1332,7 @@ export function startServer(port = loadConfig().port, host = loadConfig().host) 
       const auth: Auth = authenticate(bearer) ?? authenticateGuest(bearer);
       if (!r.open && !auth) return send(res, 401, { error: 'Unauthorized — pair this device first' });
       if (isGuest(auth) && !r.open && !r.guest) return send(res, 403, { error: 'Guests can only use the shared chat' });
+      if (isGuest(auth) && auth.member?.access === 'view' && req.method !== 'GET' && !/^\/api\/(wsroom|preview)\b/.test(url.pathname)) return send(res, 403, { error: 'View only — the owner gave you read access' });
 
       const params = (url.pathname.match(r.re) ?? []).slice(1).map(decodeURIComponent);
       if (r.raw && Number(req.headers['content-length'] ?? 0) > MAX_UPLOAD) return send(res, 413, { error: 'File too large (max 300 MB)' });

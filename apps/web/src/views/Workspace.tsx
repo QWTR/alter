@@ -15,6 +15,7 @@ import { LogPane } from './WorkspaceLog';
 import { useCursorsHidden, useWsCursors, WsCursorLayer } from '../components/WsCursors';
 import { api, enterAsGuest, enterAsMember, invalidate, useData, type Agent, type Conversation, type Status } from '../api';
 import { usePublicBase } from '../publicBase';
+import { ShareWays } from '../components/ShareWays';
 import { MemberDot } from '../components/Presence';
 import { Empty, ICONS, Logo, Modal, ModalHead, PALETTES, Toasts, toast } from '../components/ui';
 import { ago, setLang, useT } from '../i18n';
@@ -25,7 +26,7 @@ import { AgentChatDrawer, type AgentChatOpen } from '../components/AgentChat';
 import { Orb } from '../components/ui';
 import { Crown, Loader2 } from 'lucide-react';
 
-interface WsPerson { id: string; name: string; color: string; joined: boolean; online: boolean; lastSeen: string | null; token?: string }
+interface WsPerson { id: string; name: string; color: string; joined: boolean; online: boolean; lastSeen: string | null; token?: string; role?: 'admin' | 'member'; access?: 'view' | 'edit'; expiresAt?: string | null; expired?: boolean }
 interface WsMe {
   project: { id: string; name: string; color: string; icon: string; description: string };
   me: WsPerson;
@@ -200,7 +201,7 @@ export function WorkspaceView({ memberKey }: { memberKey?: string }) {
               {wsMenu && <span className="ws-switch-menu">{me.workspaces!.map((w) => <button key={w.id} className={w.id === p.id ? 'on' : ''} title={w.name} onClick={() => switchWs(w.id)}><span className="wt-dot" style={{ background: PALETTES[w.color] ?? PALETTES.violet }} />{shortName(w.name)}</button>)}</span>}
             </span>
           ) : <b className="truncate" style={{ display: 'block' }} title={p.name}>{shortName(p.name)}</b>}
-          <span className="small faint">{t('ws.label')} · {t('ws.online', { n: online })}</span>
+          <span className="small faint">{t('ws.label')} · {t('ws.online', { n: online })}{me.me.access === 'view' && <> · <span className="warn-text">{t('ws.viewOnly')}</span></>}</span>
         </div>
         <div className="ws-people">
           {people.slice(0, 6).map((x) => (
@@ -417,54 +418,80 @@ function WsOverview(props: {
 /** The link a teammate opens once; after that ALTTER remembers them. */
 const inviteLink = (base: string, key: string, name: string) => `${base}/#/w/${key}/${encodeURIComponent(name)}`;
 
-export function InviteModal({ open, onClose, projectId, projectName, lanUrls }: { open: boolean; onClose: () => void; projectId: string; projectName: string; lanUrls: string[] }) {
+type Level = 'view' | 'edit' | 'admin';
+const levelOf = (m: WsPerson): Level => (m.role === 'admin' ? 'admin' : m.access === 'view' ? 'view' : 'edit');
+const levelBody = (l: Level) => ({ role: l === 'admin' ? 'admin' : 'member', access: l === 'view' ? 'view' : 'edit' });
+const DAYS = [1, 7, 30, 0];
+
+export function InviteModal({ open, onClose, projectId, projectName }: { open: boolean; onClose: () => void; projectId: string; projectName: string; lanUrls?: string[] }) {
   const t = useT();
   const { data: team } = useData<WsPerson[]>(open ? `/api/projects/${projectId}/members` : null);
   const [name, setName] = useState('');
+  const [level, setLevel] = useState<Level>('edit');
+  const [days, setDays] = useState(7);
   const [made, setMade] = useState<WsPerson | null>(null);
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState('');
-  // only an internet address works for the invited person (never a local IP); it opens by itself when needed
-  const base = usePublicBase(open);
+  // only an internet address works for the invited person (never a local IP); the owner picks which kind below
+  const base = usePublicBase(open, false);
   const link = made?.token && base ? inviteLink(base, made.token, projectName) : '';
   useEffect(() => { if (link) QRCode.toDataURL(link, { margin: 1, width: 180, color: { dark: '#0b0a12', light: '#ffffff' } }).then(setQr, () => setQr('')); else setQr(''); }, [link]);
   useEffect(() => { if (!open) { setMade(null); setName(''); } }, [open]);
+  const refresh = () => { invalidate(`/api/projects/${projectId}/members`); invalidate(`/api/ws/me?project=${projectId}`); };
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     try {
-      const m = await api<WsPerson>(`/api/projects/${projectId}/members`, { method: 'POST', body: { name } });
+      const m = await api<WsPerson>(`/api/projects/${projectId}/members`, { method: 'POST', body: { name, days, ...levelBody(level) } });
       setMade(m);
       setName('');
-      invalidate(`/api/projects/${projectId}/members`);
-      invalidate(`/api/ws/me?project=${projectId}`);
+      refresh();
+    } catch (err) { toast((err as Error).message, 'error'); }
+  };
+  const change = async (id: string, body: Record<string, unknown>) => {
+    try {
+      const m = await api<WsPerson>(`/api/projects/${projectId}/members/${id}`, { method: 'PATCH', body });
+      if (made?.id === id) setMade(m);
+      refresh();
     } catch (err) { toast((err as Error).message, 'error'); }
   };
   const copy = (text: string, id: string) => navigator.clipboard?.writeText(text).then(() => { setCopied(id); setTimeout(() => setCopied(''), 1400); }, () => {});
   const remove = async (id: string) => {
     await api(`/api/projects/${projectId}/members/${id}`, { method: 'DELETE' }).catch(() => {});
     if (made?.id === id) setMade(null);
-    invalidate(`/api/projects/${projectId}/members`);
-    invalidate(`/api/ws/me?project=${projectId}`);
+    refresh();
   };
+  const until = (m: WsPerson) => (m.expired ? t('ws.expired') : m.expiresAt ? t('ws.until', { d: new Date(m.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) }) : t('ws.for.0'));
 
   return (
     <Modal open={open} onClose={onClose}>
       <ModalHead icon={<UserPlus />} title={t('ws.inviteTitle', { name: projectName })} text={t('ws.inviteLead')} onClose={onClose} />
-      <form className="row" style={{ gap: 8 }} onSubmit={add}>
+      <div className="small faint" style={{ margin: '0 0 6px' }}>{t('ws.stepLink')}</div>
+      <ShareWays active={open} onLeave={onClose} />
+      <div className="small faint" style={{ margin: '14px 0 6px' }}>{t('ws.stepWho')}</div>
+      <form className="ws-invite-form" onSubmit={add}>
         <input className="input grow" autoFocus placeholder={t('ws.inviteName')} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+        <select className="input" value={level} onChange={(e) => setLevel(e.target.value as Level)} title={t('ws.accessTitle')}>
+          {(['view', 'edit', 'admin'] as const).map((l) => <option key={l} value={l}>{t(`ws.access.${l}`)}</option>)}
+        </select>
+        <select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))} title={t('ws.forTitle')}>
+          {DAYS.map((d) => <option key={d} value={d}>{t(`ws.for.${d}` as 'ws.for.0')}</option>)}
+        </select>
         <button className="btn primary" disabled={!name.trim()}><Plus size={15} />{t('ws.inviteAdd')}</button>
       </form>
       <AnimatePresence>
-        {made && link && (
+        {made && (
           <motion.div className="ws-invite" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
             <div className="grow" style={{ minWidth: 0, display: 'grid', gap: 8 }}>
               <b>{t('ws.linkFor', { name: made.name })}</b>
-              <div className="share-link"><Link2 size={14} /><span className="truncate mono small grow">{link}</span>
-                <button type="button" className="btn ghost icon sm" onClick={() => copy(link, 'new')}>{copied === 'new' ? <Check /> : <Copy />}</button>
-              </div>
-              <span className="small faint">{t('ws.linkHint')}</span>
+              {link ? (
+                <div className="share-link"><Link2 size={14} /><span className="truncate mono small grow">{link}</span>
+                  <button type="button" className="btn ghost icon sm" onClick={() => copy(link, 'new')}>{copied === 'new' ? <Check /> : <Copy />}</button>
+                </div>
+              ) : <span className="small warn-text">{t('ws.needLink')}</span>}
+              <span className="small faint">{t(`ws.access.${levelOf(made)}Hint` as 'ws.access.viewHint')} · {until(made)}</span>
+              {link && <span className="small faint">{t('ws.linkHint')}</span>}
             </div>
             {qr && <img src={qr} alt="QR" className="ws-qr" />}
           </motion.div>
@@ -474,10 +501,17 @@ export function InviteModal({ open, onClose, projectId, projectName, lanUrls }: 
         <div className="ws-team">
           <div className="small faint" style={{ margin: '14px 0 6px' }}>{t('ws.team')}</div>
           {team.map((m) => (
-            <div key={m.id} className="ws-row static">
+            <div key={m.id} className={`ws-row static${m.expired ? ' faded' : ''}`}>
               <span className={`ws-person${m.online ? ' on' : ''}`}><MemberDot name={m.name} color={m.color} size={24} /></span>
-              <span className="grow truncate">{m.name} <span className="small faint">· {m.online ? t('ws.isOnline') : m.joined ? t('ws.offline') : t('ws.invited')}</span></span>
-              {m.token && <button type="button" className="btn ghost icon sm" title={t('ws.copyLink')} onClick={() => copy(inviteLink(base, m.token!, projectName), m.id)}>{copied === m.id ? <Check /> : <Link2 />}</button>}
+              <span className="grow truncate">{m.name} <span className="small faint">· {m.expired ? t('ws.expired') : m.online ? t('ws.isOnline') : m.joined ? t('ws.offline') : t('ws.invited')}</span></span>
+              <select className="input sm ws-sel" value={levelOf(m)} title={t('ws.accessTitle')} onChange={(e) => change(m.id, levelBody(e.target.value as Level))}>
+                {(['view', 'edit', 'admin'] as const).map((l) => <option key={l} value={l}>{t(`ws.access.${l}`)}</option>)}
+              </select>
+              <select className="input sm ws-sel" value="" title={t('ws.forTitle')} onChange={(e) => change(m.id, { days: Number(e.target.value) })}>
+                <option value="" disabled>{until(m)}</option>
+                {DAYS.map((d) => <option key={d} value={d}>{t(`ws.for.${d}` as 'ws.for.0')}</option>)}
+              </select>
+              {m.token && <button type="button" className="btn ghost icon sm" disabled={!base} title={base ? t('ws.copyLink') : t('ws.needLink')} onClick={() => copy(inviteLink(base, m.token!, projectName), m.id)}>{copied === m.id ? <Check /> : <Link2 />}</button>}
               <button type="button" className="btn ghost icon sm" title={t('ws.remove')} onClick={() => remove(m.id)}><Trash2 /></button>
             </div>
           ))}

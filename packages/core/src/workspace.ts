@@ -22,6 +22,10 @@ export interface Person {
   title: string;
   /** admin: may manage tasks of everyone, departments and automations of their workspaces. */
   role: 'admin' | 'member';
+  /** view: can open and read everything but change nothing. Missing = edit. */
+  access?: 'view' | 'edit';
+  /** After this moment the link stops working (null/missing = no limit). */
+  expiresAt?: string | null;
   departmentIds: string[];
   projectIds: string[];
   createdAt: string;
@@ -55,14 +59,18 @@ export const membersOf = peopleOf;
 
 export const isOnline = (p: Pick<Person, 'lastSeen'>) => !!p.lastSeen && Date.now() - Date.parse(p.lastSeen) < 70_000;
 /** Safe to show to the team (no keys). */
-export const publicPerson = (p: Person) => ({ id: p.id, name: p.name, color: p.color, title: p.title, role: p.role, departmentIds: p.departmentIds, projectIds: p.projectIds, joined: !!p.joinedAt, online: isOnline(p), lastSeen: p.lastSeen });
+export const isExpired = (p: Person) => !!p.expiresAt && Date.parse(p.expiresAt) <= Date.now();
+export const publicPerson = (p: Person) => ({ id: p.id, name: p.name, color: p.color, title: p.title, role: p.role, access: p.access ?? 'edit', expiresAt: p.expiresAt ?? null, expired: isExpired(p), departmentIds: p.departmentIds, projectIds: p.projectIds, joined: !!p.joinedAt, online: isOnline(p), lastSeen: p.lastSeen });
 export const publicMember = publicPerson;
 
-export function addPerson(input: { name: string; title?: string; role?: string; departmentIds?: string[]; projectIds?: string[] }): Person {
+/** Days from now → the end of access (0 / missing = no limit). */
+const untilFrom = (days: unknown) => { const d = Number(days); return d > 0 && d <= 3650 ? new Date(Date.now() + d * 86400_000).toISOString() : null; };
+export function addPerson(input: { name: string; title?: string; role?: string; access?: string; days?: number; departmentIds?: string[]; projectIds?: string[] }): Person {
   const name = String(input.name ?? '').trim().slice(0, 40) || 'Teammate';
   const p: Person = {
     id: randomUUID(), token: randomBytes(24).toString('base64url'), name, color: colorFor(name + Date.now()),
     title: String(input.title ?? '').slice(0, 60), role: input.role === 'admin' ? 'admin' : 'member',
+    access: input.access === 'view' && input.role !== 'admin' ? 'view' : 'edit', expiresAt: untilFrom(input.days),
     departmentIds: cleanIds(input.departmentIds, departments().map((d) => d.id)),
     projectIds: cleanIds(input.projectIds, listProjects().map((x) => x.id)),
     createdAt: now(), joinedAt: null, lastSeen: null,
@@ -72,12 +80,16 @@ export function addPerson(input: { name: string; title?: string; role?: string; 
   emit('workspace.changed', {});
   return p;
 }
-export function updatePerson(id: string, patch: Partial<Pick<Person, 'name' | 'title' | 'role' | 'departmentIds' | 'projectIds'>>): Person | undefined {
+export function updatePerson(id: string, patch: Partial<Pick<Person, 'name' | 'title' | 'role' | 'access' | 'departmentIds' | 'projectIds'>> & { days?: number }): Person | undefined {
   const p = people().find((x) => x.id === id);
   if (!p) return;
   if (typeof patch.name === 'string' && patch.name.trim()) p.name = patch.name.trim().slice(0, 40);
   if (typeof patch.title === 'string') p.title = patch.title.slice(0, 60);
   if (patch.role === 'admin' || patch.role === 'member') p.role = patch.role;
+  if (patch.access === 'view' || patch.access === 'edit') p.access = patch.access;
+  if (p.role === 'admin') p.access = 'edit';
+  // days: a new end counted from now (0 = no limit)
+  if (patch.days !== undefined) p.expiresAt = untilFrom(patch.days);
   if (Array.isArray(patch.departmentIds)) p.departmentIds = cleanIds(patch.departmentIds, departments().map((d) => d.id));
   if (Array.isArray(patch.projectIds)) p.projectIds = cleanIds(patch.projectIds, listProjects().map((x) => x.id));
   saveConfig();
@@ -93,7 +105,7 @@ export function removePerson(id: string): boolean {
   return c.people.length < before;
 }
 /** Invite from a project page: a new person for this workspace. */
-export const inviteMember = (projectId: string, name: string) => addPerson({ name, projectIds: [projectId] });
+export const inviteMember = (projectId: string, name: string, opts: { role?: string; access?: string; days?: number } = {}) => addPerson({ name, ...opts, projectIds: [projectId] });
 /** Take someone out of one workspace (they keep the others). */
 export function removeMember(projectId: string, id: string): boolean {
   const p = people().find((x) => x.id === id);
@@ -142,10 +154,11 @@ const cleanIds = (ids: unknown, valid: string[]) => (Array.isArray(ids) ? [...ne
 
 export function memberByToken(token: string): Person | undefined {
   const t = Buffer.from(token);
-  return people().find((m) => {
+  const m = people().find((m) => {
     const x = Buffer.from(m.token);
     return x.length === t.length && timingSafeEqual(x, t);
   });
+  return m && !isExpired(m) ? m : undefined;
 }
 /** Marks the person as here now (presence), saved at most every 25 s. */
 export function touchMember(m: Person) {

@@ -1,12 +1,12 @@
 // Online sessions in the chat: who is here, their cursors, what they are typing, and the share panel.
 import { AnimatePresence, motion } from 'motion/react';
-import { BadgeCheck, Check, ChevronRight, Copy, Globe, Link2, Loader2, Radio, Server, Users, X, Zap } from 'lucide-react';
+import { Check, Copy, Globe, Link2, Radio, Users, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { api, clientId, connectRoom, invalidate, sendPresence, useData, type Conversation, type Presence, type RemoteRun, type RoomMember, type Status } from '../api';
 import { useT } from '../i18n';
-import { navigate } from '../router';
+import { ShareWays } from './ShareWays';
 import { spring, Switch, toast } from './ui';
 
 export type RunHandler = (d: { ev: string; cid: string; data: any }) => void;
@@ -204,8 +204,6 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
   const { data: status } = useData<Status>('/api/status', 15_000);
   const { data: tunnel } = useData<{ running: boolean; url: string | null; error?: string; mode?: string; stage?: string }>(open ? '/api/tunnel' : null, 5000);
   const isOwner = status?.you.kind === 'computer';
-  const { data: remote } = useData<{ mode: string; relayUrl: string; hasRelayKey: boolean; hasHosted: boolean }>(open && isOwner ? '/api/remote' : null, 10_000);
-  const [tunnelErr, setTunnelErr] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
@@ -243,28 +241,6 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
   const stop = async () => {
     await api(`/api/conversations/${conv.id}/share`, { method: 'DELETE' }).catch(() => {});
     refresh();
-  };
-  // the three ways to share over the internet: a free quick link (changes), your own VPS, or a permanent link hosted by ALTTER (paid)
-  const goOnline = async (mode?: 'quick' | 'relay' | 'hosted') => {
-    if (mode === 'relay' && !(remote?.relayUrl && remote.hasRelayKey) || mode === 'hosted' && !remote?.hasHosted) {
-      if (mode !== remote?.mode) await api('/api/remote', { method: 'PUT', body: { mode } }).catch(() => {});
-      setOpen(false);
-      return navigate('/settings?tab=internet');
-    }
-    setBusy(true);
-    setTunnelErr('');
-    try {
-      if (mode && mode !== remote?.mode) {
-        await api('/api/tunnel', { method: 'DELETE' }).catch(() => {});
-        await api('/api/remote', { method: 'PUT', body: { mode } });
-        invalidate('/api/remote');
-      }
-      const r = await api<{ url: string | null; error?: string }>('/api/tunnel', { method: 'POST' });
-      if (!r.url) setTunnelErr(r.error ?? 'error');
-      invalidate('/api/tunnel');
-    } finally {
-      setBusy(false);
-    }
   };
   const copy = (u: string) => navigator.clipboard?.writeText(u).then(() => { setCopied(u); setTimeout(() => setCopied(''), 1500); });
 
@@ -315,26 +291,8 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
                     <span className="small muted">{t('join.qrHint')}</span>
                   </div>
                 )}
-                {tunnel?.url && tunnel.mode && <div className="small muted" style={{ marginTop: 6 }}>{t(tunnel.mode === 'quick' ? 'session.kindQuick' : tunnel.mode === 'hosted' ? 'session.kindHosted' : 'session.kindVps')}</div>}
-                {!links.length && isOwner && (
-                  <div className="share-ways">
-                    <div className="small muted">{busy || tunnel?.running ? <span className="row" style={{ gap: 6 }}><Loader2 className="spin" size={14} />{t('net.connecting')}</span> : t('session.pick')}</div>
-                    {([['quick', Zap], ['relay', Server], ['hosted', BadgeCheck]] as const).map(([m, Icon]) => (
-                      <button key={m} className="share-way" disabled={busy} onClick={() => goOnline(m)}>
-                        <Icon size={16} />
-                        <span className="grow"><b>{t(`session.way.${m}`)}</b><span className="small muted">{t(`session.way.${m}Hint`)}</span></span>
-                        <ChevronRight size={14} />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {isOwner && <div style={{ marginTop: 8 }}><ShareWays active={open} onLeave={() => setOpen(false)} compact /></div>}
                 {!links.length && !isOwner && <div className="muted small">{t('session.noLink')}</div>}
-                {tunnelErr && (
-                  <div className="small muted" style={{ marginTop: 8 }}>
-                    {t('session.tunnelFail')}{' '}
-                    <a href="#/settings?tab=internet" onClick={() => setOpen(false)}>{t('net.openSettings')}</a>
-                  </div>
-                )}
                 <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
                   <span className="small">{t('session.guestsSend')}</span>
                   <Switch on={share.guestsCanSend} onChange={(v) => start(v)} />
