@@ -2325,3 +2325,7 @@ html, body, #root { overflow-x: clip; }
 .ws-row select.ws-sel { width: auto; max-width: 128px; height: 28px; padding: 0 6px; font-size: 12px; }
 .ws-row.faded { opacity: .55; }
 .share-way.on { border-color: var(--accent); background: var(--accent-soft); }
+
+/* the app window itself never scrolls (only panes inside it do): a scroll-into-view or a focused field used to push
+   the whole app up under the fixed title bar, hiding the back button and headers */
+html.has-titlebar, html.has-titlebar body, html.has-titlebar #root { overflow: clip; }

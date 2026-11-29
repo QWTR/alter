@@ -17,7 +17,12 @@ interface Desktop {
   onState(cb: (s: { maximized: boolean; fullscreen: boolean; focused: boolean }) => void): () => void;
 }
 export const desktop = (window as unknown as { alterDesktop?: Desktop }).alterDesktop;
-if (desktop) document.documentElement.classList.add('has-titlebar');
+if (desktop) {
+  document.documentElement.classList.add('has-titlebar');
+  // the window itself must never scroll (the app would slide under the title bar): put it back if anything moved it
+  const pin = () => { for (const el of [document.scrollingElement, document.body, document.getElementById('root')]) if (el && el.scrollTop) el.scrollTop = 0; };
+  addEventListener('scroll', pin, true);
+}
 
 const SECTION_KEY: Record<string, Key> = {
   home: 'nav.home', chat: 'nav.chats', projects: 'nav.projects', agents: 'nav.agents', automations: 'nav.automations',
