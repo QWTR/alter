@@ -5,15 +5,17 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { rand, useTime } from './stage';
-import { Blob, deg, Mat, P, pick, popIn, useTextTexture, type Placed, type V3 } from './core3d';
+import { Blob, deg, Mat, P, pick, popIn, useKitTag, useTextTexture, type KitKind, type Placed, type V3 } from './core3d';
 import { shade } from './people';
 
 type At = Placed & { color?: string };
-const G: React.FC<Placed & { children: React.ReactNode; shadow?: number }> = ({ pos = [0, 0, 0], face = 0, scale = 1, at, children, shadow = 0 }) => {
+const G: React.FC<Placed & { children: React.ReactNode; shadow?: number; kit?: KitKind | 'none'; label?: string }> = ({ pos = [0, 0, 0], face = 0, scale = 1, at, children, shadow = 0, kit = 'prop', label = 'a prop', ...rest }) => {
   const t = useTime();
+  const tag = useKitTag(kit === 'none' ? 'decor' : kit, { pos, face, ...rest }, label);
   const k = at === undefined ? 1 : popIn(t, at);
   if (k <= 0) return null;
-  return <group position={pos} rotation={[0, deg(face), 0]} scale={scale * k}>{shadow > 0 && <Blob r={shadow} />}{children}</group>;
+  // "none": a room or a wall: not one thing, its walls are checked one by one (solid parts)
+  return <group position={pos} rotation={[0, deg(face), 0]} scale={scale * k} userData={kit === 'none' ? { fixed: tag.kit.fixed } : tag}>{shadow > 0 && <Blob r={shadow} />}{children}</group>;
 };
 
 // ---------- nature ----------
@@ -26,7 +28,7 @@ export const Tree: React.FC<At & { kind?: (typeof TREES)[number] }> = ({ kind: k
   const sway = Math.sin(t * 1.2 + (g.pos?.[0] ?? 0)) * 0.02;
   const leaf = color ?? { pine: '#3f9a45', round: '#4cae4f', palm: '#3fa558', birch: '#7cc85a', dead: '#000000', blossom: '#ffb3cf', autumn: '#e2852b', apple: '#4cae4f' }[kind];
   return (
-    <G {...g} shadow={1.1}>
+    <G kit="prop" label="the tree" {...g} shadow={1.1}>
       {kind === 'pine' && <><P shape="cyl" size={[0.32, 1.2, 0.32]} pos={[0, 0.6, 0]} color="#7a5234" />{[[1.25, 1.7, 1.75], [1.0, 1.4, 2.6], [0.72, 1.2, 3.35]].map(([r, h, y], i) => <mesh key={i} position={[0, y, 0]} rotation={[0, i, sway]} castShadow><coneGeometry args={[r, h, 9]} /><Mat c={shade(leaf, 1 + i * 0.1)} /></mesh>)}</>}
       {(kind === 'round' || kind === 'blossom' || kind === 'autumn' || kind === 'apple') && <>
         <P shape="cyl" size={[0.34, 1.6, 0.34]} pos={[0, 0.8, 0]} color="#7a5234" />
@@ -61,7 +63,7 @@ export const Trees: React.FC<{ from?: number; to?: number; gap?: number; side?: 
 
 /** A bush / hedge clump. */
 export const Bush: React.FC<At & { flowers?: string }> = ({ color = '#3e9a48', flowers, ...g }) => (
-  <G {...g} shadow={0.7}>
+  <G kit="prop" label="the bush" {...g} shadow={0.7}>
     {[[0, 0.42, 0, 0.95], [0.45, 0.34, 0.1, 0.7], [-0.45, 0.36, -0.05, 0.75], [0.05, 0.3, 0.42, 0.6]].map(([x, y, z, s], i) => <mesh key={i} position={[x, y, z]} castShadow><icosahedronGeometry args={[s / 2, 1]} /><Mat c={shade(color, 0.92 + i * 0.06)} /></mesh>)}
     {flowers && [[0.2, 0.75, 0.2], [-0.3, 0.66, 0.18], [0.5, 0.55, 0.3], [-0.05, 0.6, 0.55], [0.0, 0.86, -0.05]].map((q, i) => <P key={i} shape="ball" size={0.12} pos={q as V3} color={flowers} />)}
   </G>
@@ -86,7 +88,7 @@ export const Grass: React.FC<{ pos?: V3; size?: [number, number]; count?: number
 
 /** A rock / boulder. */
 export const Rock: React.FC<At & { size?: number }> = ({ color = '#8d9199', size = 1, ...g }) => (
-  <G {...g} shadow={0.6 * size}>
+  <G kit="prop" label="the rock" {...g} shadow={0.6 * size}>
     <mesh position={[0, 0.32 * size, 0]} scale={[size, size * 0.72, size * 0.85]} rotation={[0.2, 0.6, 0.1]} castShadow receiveShadow><icosahedronGeometry args={[0.55, 0]} /><Mat c={color} /></mesh>
     <mesh position={[0.42 * size, 0.16 * size, 0.2 * size]} scale={size * 0.5} rotation={[0.5, 1.2, 0.3]} castShadow><icosahedronGeometry args={[0.5, 0]} /><Mat c={shade(color, 0.88)} /></mesh>
   </G>
@@ -125,7 +127,7 @@ export const House: React.FC<Placed & { w?: number; d?: number; floors?: number;
   for (let f = 0; f < floors; f++) for (const x of [-w / 3, w / 3]) wins.push([x, 1.6 + f * 2.8, d / 2]);
   if (floors > 1) wins.push([0, 1.6 + 2.8, d / 2]);
   return (
-    <G {...g} shadow={w * 0.62}>
+    <G kit="building" label="the building house" {...g} shadow={w * 0.62}>
       <P shape="box" size={[w + 0.2, 0.3, d + 0.2]} pos={[0, 0.15, 0]} color={shade(wall, 0.72)} />
       <P shape="box" size={[w, h, d]} pos={[0, h / 2, 0]} color={wall} />
       <mesh geometry={roofGeo} position={[0, h, 0]} castShadow><Mat c={roof} /></mesh>
@@ -144,7 +146,7 @@ export const Block: React.FC<Placed & { w?: number; d?: number; floors?: number;
   const h = floors * 2.7;
   const cols = Math.floor(w / 2.4);
   return (
-    <G {...g} shadow={w * 0.6}>
+    <G kit="building" label="the building block" {...g} shadow={w * 0.6}>
       <P shape="box" size={[w, h, d]} pos={[0, h / 2, 0]} color={wall} />
       <P shape="box" size={[w + 0.3, 0.3, d + 0.3]} pos={[0, h + 0.15, 0]} color={shade(wall, 0.75)} />
       {Array.from({ length: floors }, (_, f) => Array.from({ length: cols }, (_, i) => {
@@ -163,7 +165,7 @@ export const Shop: React.FC<Placed & { name?: string; w?: number; wall?: string;
   const tex = useTextTexture(name, 512, 96, signBg, signFg);
   const d = 6, h = 4.2;
   return (
-    <G {...g} shadow={w * 0.6}>
+    <G kit="building" label="the building shop" {...g} shadow={w * 0.6}>
       <P shape="box" size={[w, h, d]} pos={[0, h / 2, 0]} color={wall} />
       <P shape="box" size={[w + 0.3, 0.3, d + 0.3]} pos={[0, h + 0.15, 0]} color={shade(wall, 0.7)} />
       <P shape="box" size={[w * 0.56, 2.0, 0.1]} pos={[-w * 0.18, 1.5, d / 2]} color="#8fc3e8" shine={0.9} opacity={0.75} />
@@ -181,7 +183,7 @@ export const Shop: React.FC<Placed & { name?: string; w?: number; wall?: string;
 export const Tower: React.FC<Placed & { w?: number; floors?: number; color?: string }> = ({ w = 10, floors = 16, color = '#5d86b0', ...g }) => {
   const h = floors * 3;
   return (
-    <G {...g} shadow={w * 0.7}>
+    <G kit="building" label="the building tower" {...g} shadow={w * 0.7}>
       <P shape="box" size={[w, h, w]} pos={[0, h / 2, 0]} color={color} shine={0.9} metal={0.25} />
       {Array.from({ length: floors }, (_, f) => <P key={f} shape="box" size={[w + 0.06, 0.16, w + 0.06]} pos={[0, f * 3 + 2.9, 0]} color={shade(color, 0.55)} />)}
       {[-1, 0, 1].map((i) => <React.Fragment key={i}><P shape="box" size={[0.14, h, w + 0.08]} pos={[i * w / 3, h / 2, 0]} color={shade(color, 0.55)} /><P shape="box" size={[w + 0.08, h, 0.14]} pos={[0, h / 2, i * w / 3]} color={shade(color, 0.55)} /></React.Fragment>)}
@@ -192,7 +194,7 @@ export const Tower: React.FC<Placed & { w?: number; floors?: number; color?: str
 
 /** A red farm barn. */
 export const Barn: React.FC<Placed & { color?: string }> = ({ color = '#b8322a', ...g }) => (
-  <G {...g} shadow={5}>
+  <G kit="building" label="the building barn" {...g} shadow={5}>
     <P shape="box" size={[8, 4.4, 9]} pos={[0, 2.2, 0]} color={color} />
     <P shape="prism" size={[9.6, 2.6, 8.8]} pos={[0, 5.7, 0]} rot={[0, 90, 0]} color="#6b6f76" />
     <P shape="box" size={[3.2, 3.4, 0.1]} pos={[0, 1.7, 4.52]} color={shade(color, 0.7)} />
@@ -211,12 +213,12 @@ export const Barn: React.FC<Placed & { color?: string }> = ({ color = '#b8322a',
 export const Room: React.FC<Placed & { w?: number; d?: number; h?: number; wall?: string; floor?: string; window?: boolean; door?: boolean; sideWalls?: boolean; baseboard?: boolean }> = ({ w = 9, d = 7, h = 3.4, wall = '#e9dfd0', floor = 'wood', window = true, door, sideWalls = true, baseboard = true, ...g }) => {
   const fc = { wood: '#c49a6c', tiles: '#e6e1d8', carpet: '#8d6f9c', concrete: '#b9bcc0' }[floor] ?? floor;
   return (
-    <G {...g}>
+    <G kit="none" label="the room" {...g}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]} receiveShadow><planeGeometry args={[w, d]} /><meshStandardMaterial color={fc} roughness={floor === 'tiles' ? 0.35 : 0.9} /></mesh>
       {floor === 'wood' && Array.from({ length: Math.floor(w / 0.9) }, (_, i) => <P key={i} shape="box" size={[0.02, 0.006, d]} pos={[-w / 2 + (i + 1) * 0.9, 0.006, 0]} color={shade(fc, 0.8)} noShadow />)}
       {floor === 'tiles' && <>{Array.from({ length: Math.floor(w / 1) }, (_, i) => <P key={`x${i}`} shape="box" size={[0.02, 0.006, d]} pos={[-w / 2 + (i + 1), 0.006, 0]} color={shade(fc, 0.82)} noShadow />)}{Array.from({ length: Math.floor(d / 1) }, (_, i) => <P key={`z${i}`} shape="box" size={[w, 0.006, 0.02]} pos={[0, 0.006, -d / 2 + (i + 1)]} color={shade(fc, 0.82)} noShadow />)}</>}
-      <P shape="box" size={[w, h, 0.16]} pos={[0, h / 2, -d / 2 - 0.08]} color={wall} />
-      {sideWalls && [-1, 1].map((sd) => <P key={sd} shape="box" size={[0.16, h, d]} pos={[sd * (w / 2 + 0.08), h / 2, 0]} color={shade(wall, 0.93)} />)}
+      <P shape="box" size={[w, h, 0.16]} pos={[0, h / 2, -d / 2 - 0.08]} color={wall} solid="wall" />
+      {sideWalls && [-1, 1].map((sd) => <P key={sd} shape="box" size={[0.16, h, d]} pos={[sd * (w / 2 + 0.08), h / 2, 0]} color={shade(wall, 0.93)} solid="wall" />)}
       {baseboard && <P shape="box" size={[w, 0.14, 0.04]} pos={[0, 0.07, -d / 2 + 0.02]} color="#ffffff" />}
       {window && <Window pos={[door ? -w * 0.22 : 0, 1.9, -d / 2 + 0.02]} />}
       {door && <Door pos={[w * 0.28, 0, -d / 2 + 0.03]} />}
@@ -225,18 +227,18 @@ export const Room: React.FC<Placed & { w?: number; d?: number; h?: number; wall?
 };
 /** A free-standing wall (`w` wide, `h` high). */
 export const Wall: React.FC<Placed & { w?: number; h?: number; color?: string; thick?: number }> = ({ w = 6, h = 3.2, color = '#e9dfd0', thick = 0.16, ...g }) => (
-  <G {...g}><P shape="box" size={[w, h, thick]} pos={[0, h / 2, 0]} color={color} /></G>
+  <G {...g} kit="none"><P shape="box" size={[w, h, thick]} pos={[0, h / 2, 0]} color={color} solid="wall" /></G>
 );
 /** A door in its frame (stands on the floor; `open` 0–1 swings it). */
 export const Door: React.FC<At & { open?: number }> = ({ color = '#8a5a35', open = 0, ...g }) => (
-  <G {...g}>
+  <G kit="decor" label="the door" {...g}>
     <P shape="box" size={[1.16, 2.24, 0.08]} pos={[0, 1.12, 0]} color="#ffffff" />
     <group position={[-0.5, 0, 0.03]} rotation={[0, deg(-100 * open), 0]}><P size={[1.0, 2.1, 0.07]} pos={[0.5, 1.07, 0.02]} radius={0.01} color={color} /><P shape="box" size={[0.7, 0.7, 0.02]} pos={[0.5, 1.55, 0.06]} color={shade(color, 0.85)} /><P shape="box" size={[0.7, 0.8, 0.02]} pos={[0.5, 0.6, 0.06]} color={shade(color, 0.85)} /><P shape="ball" size={0.09} pos={[0.9, 1.05, 0.09]} color="#f2c230" metal={0.7} /></group>
   </G>
 );
 /** A window on a wall (`pos` = its centre; shows sky; `night` = dark sky). */
 export const Window: React.FC<Placed & { w?: number; h?: number; night?: boolean; curtains?: string }> = ({ w = 1.8, h = 1.4, night, curtains, ...g }) => (
-  <G {...g}>
+  <G kit="decor" label="the window" {...g}>
     <P shape="box" size={[w + 0.2, h + 0.2, 0.06]} color="#ffffff" />
     <P shape="box" size={[w, h, 0.07]} color={night ? '#18213f' : '#9fd3f5'} glow={night ? 0.1 : 0.55} />
     <P shape="box" size={[0.06, h, 0.09]} color="#ffffff" /><P shape="box" size={[w, 0.06, 0.09]} color="#ffffff" />
@@ -248,7 +250,7 @@ export const Window: React.FC<Placed & { w?: number; h?: number; night?: boolean
 export const Picture: React.FC<At & { w?: number; h?: number; text?: string }> = ({ color = '#7fb8d8', w = 1, h = 0.8, text, ...g }) => {
   const tex = useTextTexture(text ?? ' ', 256, Math.round(256 * (h / w)), color, '#111111');
   return (
-    <G {...g}>
+    <G kit="decor" label="the picture" {...g}>
       <P shape="box" size={[w + 0.12, h + 0.12, 0.05]} color="#3a2a1c" />
       {text ? <mesh position={[0, 0, 0.03]}><planeGeometry args={[w, h]} /><meshBasicMaterial map={tex} /></mesh> : <><P shape="box" size={[w, h, 0.06]} color={color} /><P shape="ball" size={[w * 0.5, h * 0.4, 0.02]} pos={[-w * 0.1, -h * 0.2, 0.03]} color="#4cae4f" /><P shape="ball" size={[w * 0.18, w * 0.18, 0.02]} pos={[w * 0.25, h * 0.2, 0.03]} color="#ffd34d" /></>}
     </G>
@@ -256,7 +258,7 @@ export const Picture: React.FC<At & { w?: number; h?: number; text?: string }> =
 };
 /** A rug on the floor. */
 export const Rug: React.FC<At & { size?: [number, number]; round?: boolean }> = ({ color = '#b5524a', size = [3, 2], round, ...g }) => (
-  <G {...g}>
+  <G kit="decor" label="the rug" {...g}>
     {round ? <P shape="disc" size={[size[0], 0.03, size[0]]} pos={[0, 0.015, 0]} color={color} noShadow /> : <><P shape="box" size={[size[0], 0.03, size[1]]} pos={[0, 0.015, 0]} color={color} noShadow /><P shape="box" size={[size[0] * 0.82, 0.034, size[1] * 0.74]} pos={[0, 0.016, 0]} color={shade(color, 1.25)} noShadow /></>}
   </G>
 );
@@ -265,7 +267,7 @@ export const Rug: React.FC<At & { size?: [number, number]; round?: boolean }> = 
 
 /** A street lamp (`on` lights it). */
 export const StreetLamp: React.FC<Placed & { on?: boolean }> = ({ on, ...g }) => (
-  <G {...g} shadow={0.3}>
+  <G kit="prop" label="the street lamp" {...g} shadow={0.3}>
     <P shape="cyl" size={[0.3, 0.3, 0.3]} pos={[0, 0.15, 0]} color="#2f3238" />
     <P shape="cyl" size={[0.11, 4.6, 0.11]} pos={[0, 2.3, 0]} color="#2f3238" />
     <P shape="cyl" size={[0.08, 1.2, 0.08]} pos={[0, 4.6, 0.5]} rot={[90, 0, 0]} color="#2f3238" />
@@ -276,7 +278,7 @@ export const StreetLamp: React.FC<Placed & { on?: boolean }> = ({ on, ...g }) =>
 );
 /** A park bench. */
 export const Bench: React.FC<At> = ({ color = '#a8703f', ...g }) => (
-  <G {...g} shadow={0.9}>
+  <G kit="prop" label="the bench" {...g} shadow={0.9}>
     {[-0.16, 0, 0.16].map((z) => <P key={z} shape="box" size={[1.8, 0.05, 0.13]} pos={[0, 0.48, z]} color={color} />)}
     {[0.72, 0.92].map((y) => <P key={y} shape="box" size={[1.8, 0.13, 0.05]} pos={[0, y, -0.28]} rot={[-10, 0, 0]} color={color} />)}
     {[-0.75, 0.75].map((x) => <React.Fragment key={x}><P shape="box" size={[0.08, 0.48, 0.5]} pos={[x, 0.24, 0]} color="#2f3238" /><P shape="box" size={[0.08, 0.6, 0.06]} pos={[x, 0.75, -0.28]} rot={[-10, 0, 0]} color="#2f3238" /></React.Fragment>)}
@@ -284,11 +286,11 @@ export const Bench: React.FC<At> = ({ color = '#a8703f', ...g }) => (
 );
 /** A rubbish bin. */
 export const Bin: React.FC<At> = ({ color = '#3d7f52', ...g }) => (
-  <G {...g} shadow={0.35}><P shape="cyl" size={[0.5, 0.8, 0.5]} pos={[0, 0.4, 0]} color={color} /><P shape="cyl" size={[0.56, 0.08, 0.56]} pos={[0, 0.84, 0]} color={shade(color, 0.7)} /><P shape="box" size={[0.3, 0.1, 0.02]} pos={[0, 0.62, 0.25]} color="#1b1d22" /></G>
+  <G kit="prop" label="the bin" {...g} shadow={0.35}><P shape="cyl" size={[0.5, 0.8, 0.5]} pos={[0, 0.4, 0]} color={color} /><P shape="cyl" size={[0.56, 0.08, 0.56]} pos={[0, 0.84, 0]} color={shade(color, 0.7)} /><P shape="box" size={[0.3, 0.1, 0.02]} pos={[0, 0.62, 0.25]} color="#1b1d22" /></G>
 );
 /** A traffic light. `state`: red | yellow | green. */
 export const TrafficLight: React.FC<Placed & { state?: 'red' | 'yellow' | 'green' }> = ({ state = 'red', ...g }) => (
-  <G {...g} shadow={0.25}>
+  <G kit="prop" label="the traffic light" {...g} shadow={0.25}>
     <P shape="cyl" size={[0.12, 3.2, 0.12]} pos={[0, 1.6, 0]} color="#2f3238" />
     <P size={[0.42, 1.1, 0.3]} pos={[0, 3.5, 0]} radius={0.06} color="#1b1d22" />
     {(['red', 'yellow', 'green'] as const).map((s, i) => <P key={s} shape="ball" size={[0.24, 0.24, 0.1]} pos={[0, 3.84 - i * 0.34, 0.14]} color={{ red: '#ff3b30', yellow: '#ffcc00', green: '#34c759' }[s]} glow={state === s ? 3 : 0.08} />)}
@@ -299,7 +301,7 @@ export const Fence: React.FC<At & { length?: number; kind?: 'wood' | 'picket' | 
   const c = color ?? (kind === 'picket' ? '#ffffff' : kind === 'metal' ? '#4a4e55' : '#a8703f');
   const n = Math.max(2, Math.round(length / (kind === 'picket' ? 0.3 : 1.6)));
   return (
-    <G {...g}>
+    <G kit="prop" label="the fence" {...g}>
       {Array.from({ length: n + 1 }, (_, i) => <P key={i} shape="box" size={kind === 'picket' ? [0.14, 1.0, 0.04] : [0.12, 1.2, 0.12]} pos={[-length / 2 + (i * length) / n, kind === 'picket' ? 0.5 : 0.6, 0]} color={c} />)}
       {[0.4, 0.9].map((y) => <P key={y} shape="box" size={[length, kind === 'metal' ? 0.05 : 0.1, 0.05]} pos={[0, kind === 'picket' ? y * 0.8 : y, kind === 'picket' ? -0.04 : 0]} color={c} />)}
     </G>
@@ -309,7 +311,7 @@ export const Fence: React.FC<At & { length?: number; kind?: 'wood' | 'picket' | 
 export const BusStop: React.FC<Placed & { name?: string }> = ({ name = 'BUS', ...g }) => {
   const tex = useTextTexture(name, 256, 64, '#1d3f9e', '#ffffff');
   return (
-    <G {...g} shadow={1.6}>
+    <G kit="decor" label="the bus stop" {...g} shadow={1.6}>
       {[-1.5, 1.5].map((x) => <P key={x} shape="box" size={[0.1, 2.5, 0.1]} pos={[x, 1.25, -0.6]} color="#4a4e55" />)}
       <P shape="box" size={[3.3, 0.1, 1.5]} pos={[0, 2.55, -0.1]} color="#4a4e55" />
       <P shape="box" size={[3.0, 1.9, 0.05]} pos={[0, 1.4, -0.62]} color="#bfe1f5" opacity={0.45} shine={1} />
@@ -322,7 +324,7 @@ export const BusStop: React.FC<Placed & { name?: string }> = ({ name = 'BUS', ..
 export const Fountain: React.FC<Placed> = (g) => {
   const t = useTime();
   return (
-    <G {...g} shadow={2}>
+    <G kit="prop" label="the fountain" {...g} shadow={2}>
       <P shape="cyl" size={[3.6, 0.5, 3.6]} pos={[0, 0.25, 0]} color="#c9cbd0" />
       <P shape="disc" size={[3.2, 0.02, 3.2]} pos={[0, 0.5, 0]} color="#5fb0ff" shine={0.9} />
       <P shape="cyl" size={[0.4, 1.3, 0.4]} pos={[0, 0.9, 0]} color="#c9cbd0" />
@@ -333,7 +335,7 @@ export const Fountain: React.FC<Placed> = (g) => {
 };
 /** A show stage with curtains (a talent show, a concert, a talk). */
 export const Stage3D: React.FC<At & { w?: number }> = ({ color = '#8f1d2c', w = 10, ...g }) => (
-  <G {...g}>
+  <G kit="decor" label="the stage3d" {...g}>
     <P shape="box" size={[w, 0.8, 5]} pos={[0, 0.4, 0]} color="#3a2a1c" />
     <P shape="box" size={[w, 0.06, 5]} pos={[0, 0.83, 0]} color="#b98a55" />
     <P shape="box" size={[w, 5, 0.2]} pos={[0, 3.3, -2.4]} color={shade(color, 0.55)} />
@@ -347,7 +349,7 @@ export const Stage3D: React.FC<At & { w?: number }> = ({ color = '#8f1d2c', w = 
 
 /** A table. `size` [w, d], `h` height (0.75 dining, 0.45 coffee table). `round` = round top. */
 export const Table: React.FC<At & { size?: [number, number]; h?: number; round?: boolean }> = ({ color = '#b98a55', size = [1.6, 0.9], h = 0.75, round, ...g }) => (
-  <G {...g} shadow={size[0] * 0.5}>
+  <G kit="prop" label="the table" {...g} shadow={size[0] * 0.5}>
     {round ? <><P shape="disc" size={[size[0], 0.06, size[0]]} pos={[0, h - 0.03, 0]} color={color} /><P shape="cyl" size={[0.12, h - 0.06, 0.12]} pos={[0, (h - 0.06) / 2, 0]} color={shade(color, 0.7)} /><P shape="disc" size={[size[0] * 0.5, 0.04, size[0] * 0.5]} pos={[0, 0.02, 0]} color={shade(color, 0.7)} /></>
       : <><P size={[size[0], 0.07, size[1]]} pos={[0, h - 0.035, 0]} radius={0.02} color={color} />{[-1, 1].map((sx) => [-1, 1].map((sz) => <P key={`${sx}${sz}`} shape="box" size={[0.08, h - 0.07, 0.08]} pos={[sx * (size[0] / 2 - 0.1), (h - 0.07) / 2, sz * (size[1] / 2 - 0.1)]} color={shade(color, 0.8)} />))}</>}
   </G>
@@ -357,7 +359,7 @@ export const Chair: React.FC<At & { kind?: 'wood' | 'office' | 'stool' | 'armcha
   const kind = pick('Chair', kd, ['wood', 'office', 'stool', 'armchair'] as const, 'wood');
   const c = color ?? { wood: '#a8703f', office: '#2f3238', stool: '#c9743f', armchair: '#4f7a8f' }[kind];
   return (
-    <G {...g} shadow={0.42}>
+    <G kit="prop" label="the chair" {...g} shadow={0.42}>
       {kind === 'wood' && <><P size={[0.48, 0.06, 0.46]} pos={[0, 0.46, 0]} radius={0.015} color={c} />{[-1, 1].map((sx) => [-1, 1].map((sz) => <P key={`${sx}${sz}`} shape="box" size={[0.05, sz < 0 ? 1.0 : 0.44, 0.05]} pos={[sx * 0.2, sz < 0 ? 0.5 : 0.22, sz * 0.19]} color={shade(c, 0.85)} />))}{[0.7, 0.9].map((y) => <P key={y} shape="box" size={[0.44, 0.12, 0.04]} pos={[0, y, -0.19]} color={c} />)}</>}
       {kind === 'office' && <><P shape="cyl" size={[0.06, 0.34, 0.06]} pos={[0, 0.25, 0]} color="#9aa1ab" metal={0.6} />{[0, 72, 144, 216, 288].map((a) => <group key={a} rotation={[0, deg(a), 0]}><P shape="box" size={[0.06, 0.04, 0.32]} pos={[0, 0.07, 0.16]} color="#2f3238" /><P shape="ball" size={0.08} pos={[0, 0.04, 0.3]} color="#111" /></group>)}<P size={[0.5, 0.1, 0.48]} pos={[0, 0.46, 0]} radius={0.04} color={c} /><P size={[0.46, 0.6, 0.09]} pos={[0, 0.86, -0.22]} rot={[-6, 0, 0]} radius={0.04} color={c} />{[-1, 1].map((sd) => <P key={sd} shape="box" size={[0.05, 0.04, 0.3]} pos={[sd * 0.27, 0.66, 0]} color="#2f3238" />)}</>}
       {kind === 'stool' && <><P shape="disc" size={[0.4, 0.07, 0.4]} pos={[0, 0.72, 0]} color={c} />{[0, 120, 240].map((a) => <P key={a} shape="cyl" size={[0.04, 0.72, 0.04]} pos={[Math.sin(deg(a)) * 0.15, 0.35, Math.cos(deg(a)) * 0.15]} rot={[Math.cos(deg(a)) * 8, 0, -Math.sin(deg(a)) * 8]} color="#2f3238" />)}</>}
@@ -367,7 +369,7 @@ export const Chair: React.FC<At & { kind?: 'wood' | 'office' | 'stool' | 'armcha
 };
 /** A sofa (seat 0.45 m high). */
 export const Sofa: React.FC<At & { w?: number }> = ({ color = '#5b7a99', w = 2.2, ...g }) => (
-  <G {...g} shadow={w * 0.5}>
+  <G kit="prop" label="the sofa" {...g} shadow={w * 0.5}>
     <P size={[w, 0.4, 0.95]} pos={[0, 0.24, 0]} radius={0.1} color={color} />
     <P size={[w, 0.72, 0.28]} pos={[0, 0.72, -0.34]} radius={0.12} color={color} />
     {[-1, 1].map((sd) => <P key={sd} size={[0.26, 0.42, 0.95]} pos={[sd * (w / 2 - 0.08), 0.54, 0]} radius={0.11} color={shade(color, 0.9)} />)}
@@ -378,7 +380,7 @@ export const Sofa: React.FC<At & { w?: number }> = ({ color = '#5b7a99', w = 2.2
 );
 /** A bed (a Person with pose="lie" at the same pos, y = 0.5, lies on it). */
 export const Bed: React.FC<At & { w?: number }> = ({ color = '#7fa8c9', w = 1.6, ...g }) => (
-  <G {...g} shadow={1.3}>
+  <G kit="prop" label="the bed" {...g} shadow={1.3}>
     <P size={[w, 0.3, 2.1]} pos={[0, 0.2, 0]} radius={0.04} color="#8a5a35" />
     <P size={[w - 0.08, 0.2, 2.0]} pos={[0, 0.42, 0]} radius={0.08} color="#f4f1ea" />
     <P size={[w - 0.04, 0.16, 1.3]} pos={[0, 0.5, 0.36]} radius={0.07} color={color} />
@@ -388,7 +390,7 @@ export const Bed: React.FC<At & { w?: number }> = ({ color = '#7fa8c9', w = 1.6,
 );
 /** A desk with drawers (0.75 m high). */
 export const Desk: React.FC<At & { w?: number }> = ({ color = '#c9a57a', w = 1.6, ...g }) => (
-  <G {...g} shadow={w * 0.45}>
+  <G kit="prop" label="the desk" {...g} shadow={w * 0.45}>
     <P size={[w, 0.06, 0.75]} pos={[0, 0.72, 0]} radius={0.015} color={color} />
     <P shape="box" size={[0.45, 0.66, 0.68]} pos={[w / 2 - 0.26, 0.36, 0]} color={shade(color, 0.85)} />
     {[0.55, 0.33, 0.11].map((y) => <React.Fragment key={y}><P shape="box" size={[0.4, 0.18, 0.02]} pos={[w / 2 - 0.26, y, 0.345]} color={color} /><P shape="box" size={[0.12, 0.025, 0.03]} pos={[w / 2 - 0.26, y, 0.365]} color="#8d9199" /></React.Fragment>)}
@@ -399,7 +401,7 @@ export const Desk: React.FC<At & { w?: number }> = ({ color = '#c9a57a', w = 1.6
 export const Shelf: React.FC<At & { w?: number; h?: number; books?: boolean }> = ({ color = '#a8703f', w = 1.4, h = 2.0, books = true, ...g }) => {
   const rows = Math.max(2, Math.round(h / 0.45));
   return (
-    <G {...g} shadow={w * 0.45}>
+    <G kit="prop" label="the shelf" {...g} shadow={w * 0.45}>
       <P shape="box" size={[w, h, 0.04]} pos={[0, h / 2, -0.17]} color={shade(color, 0.75)} />
       {[-1, 1].map((sd) => <P key={sd} shape="box" size={[0.05, h, 0.36]} pos={[sd * (w / 2 - 0.025), h / 2, 0]} color={color} />)}
       {Array.from({ length: rows + 1 }, (_, r) => <P key={r} shape="box" size={[w, 0.04, 0.36]} pos={[0, 0.02 + (r * (h - 0.04)) / rows, 0]} color={color} />)}
@@ -409,7 +411,7 @@ export const Shelf: React.FC<At & { w?: number; h?: number; books?: boolean }> =
 };
 /** A floor lamp (`on` lights it). */
 export const FloorLamp: React.FC<At & { on?: boolean }> = ({ color = '#f3e2b8', on = true, ...g }) => (
-  <G {...g} shadow={0.25}>
+  <G kit="prop" label="the floor lamp" {...g} shadow={0.25}>
     <P shape="disc" size={[0.36, 0.04, 0.36]} pos={[0, 0.02, 0]} color="#2f3238" />
     <P shape="cyl" size={[0.035, 1.5, 0.035]} pos={[0, 0.78, 0]} color="#2f3238" />
     <P shape="cone" size={[0.5, 0.4, 0.5]} pos={[0, 1.66, 0]} color={color} glow={on ? 0.9 : 0} />
@@ -420,7 +422,7 @@ export const FloorLamp: React.FC<At & { on?: boolean }> = ({ color = '#f3e2b8', 
 export const Tv: React.FC<Placed & { on?: boolean; screen?: string; text?: string; w?: number }> = ({ on = true, screen = '#4f9bff', text, w = 1.5, ...g }) => {
   const tex = useTextTexture(text ?? ' ', 512, 288, screen, '#ffffff');
   return (
-    <G {...g} shadow={w * 0.4}>
+    <G kit="prop" label="the tv" {...g} shadow={w * 0.4}>
       <P size={[w + 0.3, 0.5, 0.45]} pos={[0, 0.25, 0]} radius={0.03} color="#8a5a35" />
       <P shape="box" size={[0.4, 0.04, 0.24]} pos={[0, 0.52, 0]} color="#16181c" />
       <P shape="box" size={[0.08, 0.14, 0.05]} pos={[0, 0.6, 0]} color="#16181c" />
@@ -434,7 +436,7 @@ export const Screen: React.FC<Placed & { text?: string; bg?: string; fg?: string
   const tex = useTextTexture(text || ' ', 512, Math.round(512 * (h / w)), bg, fg);
   const y = stand ? 1.0 + h / 2 : 0;
   return (
-    <G {...g}>
+    <G kit="prop" label="the screen" {...g}>
       {stand && [-w / 2 + 0.2, w / 2 - 0.2].map((x) => <P key={x} shape="box" size={[0.06, 1.0 + h, 0.06]} pos={[x, (1.0 + h) / 2, -0.05]} color="#5d6066" />)}
       <P shape="box" size={[w + 0.1, h + 0.1, 0.05]} pos={[0, y, 0]} color="#c9ccd1" />
       <mesh position={[0, y, 0.03]}><planeGeometry args={[w, h]} /><meshBasicMaterial map={tex} /></mesh>
@@ -443,7 +445,7 @@ export const Screen: React.FC<Placed & { text?: string; bg?: string; fg?: string
 };
 /** A fridge (`open` 0–1 swings the door and lights the inside). */
 export const Fridge: React.FC<At & { open?: number }> = ({ color = '#e9edf0', open = 0, ...g }) => (
-  <G {...g} shadow={0.5}>
+  <G kit="prop" label="the fridge" {...g} shadow={0.5}>
     <P size={[0.8, 1.9, 0.7]} pos={[0, 0.95, 0]} radius={0.04} color={color} shine={0.7} />
     {open > 0 && <><P shape="box" size={[0.7, 1.7, 0.02]} pos={[0, 0.95, 0.34]} color="#fffbe6" glow={1.2} />{[0.5, 0.95, 1.4].map((y) => <P key={y} shape="box" size={[0.68, 0.02, 0.2]} pos={[0, y, 0.3]} color="#c9ccd1" />)}</>}
     <group position={[-0.4, 0, 0.35]} rotation={[0, deg(-110 * open), 0]}>
@@ -457,7 +459,7 @@ export const Fridge: React.FC<At & { open?: number }> = ({ color = '#e9edf0', op
 export const Plant: React.FC<At & { kind?: 'leafy' | 'palm' | 'cactus' | 'flower'; pot?: string }> = ({ color = '#3f9a45', kind: kd, pot = '#c9743f', ...g }) => {
   const kind = pick('Plant', kd, ['leafy', 'palm', 'cactus', 'flower'] as const, 'leafy');
   return (
-    <G {...g} shadow={0.35}>
+    <G kit="prop" label="the plant" {...g} shadow={0.35}>
       <P shape="cone" size={[0.44, 0.4, 0.44]} pos={[0, 0.2, 0]} rot={[180, 0, 0]} color={pot} /><P shape="cyl" size={[0.46, 0.07, 0.46]} pos={[0, 0.4, 0]} color={shade(pot, 0.85)} />
       {kind === 'leafy' && [[0, 0.75, 0, 0.5], [0.2, 0.62, 0.1, 0.36], [-0.2, 0.66, -0.05, 0.4], [0.02, 0.95, 0.04, 0.34]].map(([x, y, z, s], i) => <mesh key={i} position={[x, y, z]} castShadow><icosahedronGeometry args={[s / 2, 1]} /><Mat c={shade(color, 0.9 + i * 0.07)} /></mesh>)}
       {kind === 'palm' && <><P shape="cyl" size={[0.05, 0.7, 0.05]} pos={[0, 0.75, 0]} color="#7a5234" />{[0, 72, 144, 216, 288].map((a) => <group key={a} position={[0, 1.1, 0]} rotation={[0, deg(a), 0]}><P size={[0.16, 0.02, 0.7]} pos={[0, -0.06, 0.34]} rot={[25, 0, 0]} radius={0.008} color={color} /></group>)}</>}
@@ -468,7 +470,7 @@ export const Plant: React.FC<At & { kind?: 'leafy' | 'palm' | 'cactus' | 'flower
 };
 /** A kitchen counter / shop counter / bar / reception desk (`w` wide, 0.95 m high). */
 export const Cabinet: React.FC<At & { w?: number; top?: string }> = ({ color = '#e9e4da', w = 2.4, top = '#3a3d44', ...g }) => (
-  <G {...g} shadow={w * 0.45}>
+  <G kit="prop" label="the cabinet" {...g} shadow={w * 0.45}>
     <P shape="box" size={[w, 0.9, 0.65]} pos={[0, 0.45, 0]} color={color} />
     <P size={[w + 0.06, 0.06, 0.72]} pos={[0, 0.93, 0]} radius={0.015} color={top} shine={0.7} />
     {Array.from({ length: Math.max(1, Math.round(w / 0.6)) }, (_, i) => { const a = { length: Math.max(1, Math.round(w / 0.6)) }; return (<React.Fragment key={i}><P shape="box" size={[w / a.length - 0.06, 0.74, 0.02]} pos={[-w / 2 + ((i + 0.5) * w) / a.length, 0.45, 0.33]} color={shade(color, 0.93)} /><P shape="box" size={[0.03, 0.14, 0.03]} pos={[-w / 2 + ((i + 0.5) * w) / a.length + (w / a.length) * 0.3, 0.6, 0.35]} color="#8d9199" metal={0.6} /></React.Fragment>); })}
@@ -476,7 +478,7 @@ export const Cabinet: React.FC<At & { w?: number; top?: string }> = ({ color = '
 );
 /** A cooker with an oven (`on` = a pan steaming on it). */
 export const Stove: React.FC<At & { on?: boolean }> = ({ color = '#e9edf0', on, ...g }) => (
-  <G {...g} shadow={0.45}>
+  <G kit="prop" label="the stove" {...g} shadow={0.45}>
     <P shape="box" size={[0.7, 0.9, 0.65]} pos={[0, 0.45, 0]} color={color} />
     <P shape="box" size={[0.72, 0.04, 0.67]} pos={[0, 0.92, 0]} color="#16181c" />
     {[[-0.17, -0.15], [0.17, -0.15], [-0.17, 0.15], [0.17, 0.15]].map(([x, z], i) => <P key={i} shape="disc" size={[0.2, 0.01, 0.2]} pos={[x, 0.945, z]} color={on && i === 2 ? '#ff5a2a' : '#3a3d44'} glow={on && i === 2 ? 1.5 : 0} />)}
@@ -491,7 +493,7 @@ const SteamPuffs: React.FC = () => {
 };
 /** A sink unit (kitchen or bathroom). */
 export const Sink: React.FC<At> = ({ color = '#e9e4da', ...g }) => (
-  <G {...g} shadow={0.45}>
+  <G kit="prop" label="the sink" {...g} shadow={0.45}>
     <P shape="box" size={[0.8, 0.9, 0.6]} pos={[0, 0.45, 0]} color={color} />
     <P size={[0.84, 0.06, 0.64]} pos={[0, 0.93, 0]} radius={0.015} color="#f4f6f8" shine={0.8} />
     <P shape="box" size={[0.5, 0.02, 0.36]} pos={[0, 0.955, 0.02]} color="#b9c3cc" shine={0.9} metal={0.4} />
@@ -500,7 +502,7 @@ export const Sink: React.FC<At> = ({ color = '#e9e4da', ...g }) => (
 );
 /** A bath tub (`full` = water and foam). */
 export const Bath: React.FC<At & { full?: boolean }> = ({ color = '#ffffff', full = true, ...g }) => (
-  <G {...g} shadow={1}>
+  <G kit="prop" label="the bath" {...g} shadow={1}>
     <P size={[0.85, 0.58, 1.8]} pos={[0, 0.29, 0]} radius={0.16} color={color} shine={0.8} />
     <P size={[0.68, 0.06, 1.6]} pos={[0, 0.57, 0]} radius={0.03} color={full ? '#9fd8ff' : '#dfe6ea'} shine={0.9} />
     {full && Array.from({ length: 9 }, (_, i) => <P key={i} shape="ball" size={0.16 + rand(`ft${i}`) * 0.12} pos={[(rand(`fx${i}`) - 0.5) * 0.5, 0.62, (rand(`fz${i}`) - 0.5) * 1.3]} color="#ffffff" />)}
@@ -509,7 +511,7 @@ export const Bath: React.FC<At & { full?: boolean }> = ({ color = '#ffffff', ful
 );
 /** A toilet. */
 export const Toilet: React.FC<At> = ({ color = '#ffffff', ...g }) => (
-  <G {...g} shadow={0.35}>
+  <G kit="prop" label="the toilet" {...g} shadow={0.35}>
     <P size={[0.4, 0.4, 0.5]} pos={[0, 0.2, 0.05]} radius={0.12} color={color} shine={0.8} />
     <P shape="disc" size={[0.44, 0.06, 0.52]} pos={[0, 0.43, 0.06]} color={color} shine={0.8} />
     <P size={[0.46, 0.5, 0.2]} pos={[0, 0.65, -0.26]} radius={0.04} color={color} shine={0.8} />
@@ -517,7 +519,7 @@ export const Toilet: React.FC<At> = ({ color = '#ffffff', ...g }) => (
 );
 /** A wardrobe / cupboard. */
 export const Wardrobe: React.FC<At & { w?: number; h?: number }> = ({ color = '#b98a55', w = 1.4, h = 2.1, ...g }) => (
-  <G {...g} shadow={w * 0.45}>
+  <G kit="prop" label="the wardrobe" {...g} shadow={w * 0.45}>
     <P size={[w, h, 0.6]} pos={[0, h / 2, 0]} radius={0.02} color={color} />
     {[-1, 1].map((sd) => <React.Fragment key={sd}><P shape="box" size={[w / 2 - 0.05, h - 0.14, 0.02]} pos={[sd * (w / 4), h / 2, 0.3]} color={shade(color, 1.12)} /><P shape="box" size={[0.03, 0.2, 0.03]} pos={[sd * 0.07, h / 2, 0.32]} color="#8d9199" metal={0.6} /></React.Fragment>)}
   </G>

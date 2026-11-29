@@ -15,6 +15,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { rand, useFormat, useTime } from './stage';
 import { at2, BoxM, deg, kitWarn, track, type Key, type V3 } from './core3d';
+import { Audit } from './audit';
 
 const SKIES = {
   day: { top: '#6fb1ee', bottom: '#e3f0fb', sun: 2.6, amb: 1.0, ground: '#8fd16a', sunColor: '#fff6e6' },
@@ -103,6 +104,7 @@ export const World: React.FC<{ children?: React.ReactNode; cam?: CamKey | CamKey
         {shadows ? <Sun look={look} intensity={s.sun} color={s.sunColor} reach={reach} /> : <directionalLight position={[8, 14, 6]} intensity={s.sun} color={s.sunColor} />}
         <directionalLight position={[-6, 5, -8]} intensity={s.sun * 0.22} />
         {children}
+        <Audit />
       </ThreeCanvas>
       {tint && <div style={{ position: 'absolute', inset: 0, background: tint, mixBlendMode: 'multiply', opacity: 0.55 }} />}
     </div>

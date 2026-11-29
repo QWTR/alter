@@ -53,7 +53,35 @@ export function travelled(path: Key[], t: number): number {
 }
 export const deg = (d: number) => (d * Math.PI) / 180;
 
-export interface Placed { pos?: V3; path?: Key[]; face?: number; scale?: number; at?: number }
+export interface Placed { pos?: V3; path?: Key[]; face?: number; scale?: number; at?: number; /** a name for warnings ("Ola", "the red car") */ name?: string }
+
+// ---------- what the scene check (audit.tsx) knows about each thing ----------
+
+/** person | animal | vehicle | model (Model, Item, Robot) | prop (furniture, lamps, trees) | building | decor (never checked) */
+export type KitKind = 'person' | 'animal' | 'vehicle' | 'model' | 'prop' | 'building' | 'decor';
+export interface KitTag {
+  kind: KitKind; label: string; pos: V3; yaw: number; moving: boolean;
+  /** part of a ready-made Scenery: its pieces are not checked against each other */
+  fixed: boolean;
+  /** a body box instead of everything drawn (people: no swinging arms or held things): [w, h, d] standing on pos */
+  body?: V3;
+  /** sitting / lying: may touch chairs, sofas, beds */
+  soft?: boolean;
+}
+/** Everything inside a Scenery is "fixed": the set's own furniture may touch, characters may not walk into it. */
+export const FixedCtx = React.createContext(false);
+/** userData for the top group of a placed thing, read by the scene check. */
+export function useKitTag(kind: KitKind, props: Placed, label: string, extra?: Partial<KitTag>): { kit: KitTag } {
+  const fixed = React.useContext(FixedCtx);
+  const { p, r, moving } = usePlace(props);
+  return { kit: { kind, label: props.name ? `${label} "${props.name}"` : label, pos: p, yaw: r, moving: !!props.path?.length || moving, fixed, ...extra } };
+}
+/** Wraps a placed kit component so the scene check sees it (vehicles, animals). */
+export function tagged<P extends Placed>(kind: KitKind, label: (p: P) => string, Comp: React.FC<P>): React.FC<P> {
+  const T: React.FC<P> = (p) => <group userData={useKitTag(kind, p, label(p))}><Comp {...p} /></group>;
+  T.displayName = Comp.displayName ?? 'Tagged';
+  return T;
+}
 /** Position + rotation for something placed or moving. */
 export function usePlace({ pos = [0, 0, 0], path, face }: Placed) {
   const t = useTime();
@@ -198,15 +226,17 @@ export interface PartProps {
   radius?: number;
   /** no shadow from this part (glass, glows) */
   noShadow?: boolean;
+  /** "wall": nothing may go through this part (the scene check warns) */
+  solid?: 'wall';
 }
 /** One shape. Every kit model is a handful of these; use it (inside a Model) to build anything the kit has no model for. */
-export const Part: React.FC<PartProps> = ({ shape = 'round', size = 1, pos = [0, 0, 0], rot, color = '#cccccc', glow, opacity, shine = 0.2, metal = 0, flat, radius, noShadow }) => {
+export const Part: React.FC<PartProps> = ({ shape = 'round', size = 1, pos = [0, 0, 0], rot, color = '#cccccc', glow, opacity, shine = 0.2, metal = 0, flat, radius, noShadow, solid }) => {
   const s: V3 = typeof size === 'number' ? [size, size, size] : size;
   const { geo, scale } = geometry(shape, [Math.max(0.001, s[0]), Math.max(0.001, s[1]), Math.max(0.001, s[2] ?? s[0])], radius);
   const g = glow === undefined || glow === 0 ? null : typeof glow === 'string' ? { c: glow, i: 1.6 } : { c: color, i: glow };
   const see = opacity !== undefined && opacity < 1;
   return (
-    <mesh geometry={geo} position={pos} rotation={rot ? [deg(rot[0]), deg(rot[1]), deg(rot[2])] : undefined} scale={scale} castShadow={!see && !noShadow && !g} receiveShadow={!g}>
+    <mesh geometry={geo} userData={solid ? { solid } : undefined} position={pos} rotation={rot ? [deg(rot[0]), deg(rot[1]), deg(rot[2])] : undefined} scale={scale} castShadow={!see && !noShadow && !g} receiveShadow={!g}>
       <meshStandardMaterial color={color} flatShading={flat ?? shape === 'box'} roughness={1 - shine * 0.85} metalness={metal} emissive={g ? g.c : '#000000'} emissiveIntensity={g ? g.i : 0} transparent={see} opacity={opacity ?? 1} depthWrite={!see} />
     </mesh>
   );
@@ -230,21 +260,26 @@ export interface ModelProps extends Placed {
   pulse?: number;
   /** radius of the soft shadow under it (0 = none) */
   shadow?: number;
+  /** what the scene check calls it (kit models set this) */
+  kitLabel?: string;
+  /** how the scene check treats it (default "model") */
+  kitKind?: KitKind;
 }
 /**
  * A custom model: put Parts inside. `pos` or `path` places / moves it (it turns to where it goes), `face` turns it,
  * `scale` sizes it, `at` pops it in at that second. Build it standing on y = 0, centred on x/z, facing +z.
  */
 export const Model: React.FC<ModelProps> = (props) => {
-  const { children, spin = 0, bob = 0, hop, sway = 0, tilt = 0, pulse = 0, shadow = 0.6, scale = 1, at } = props;
+  const { children, spin = 0, bob = 0, hop, sway = 0, tilt = 0, pulse = 0, shadow = 0.6, scale = 1, at, kitLabel = 'a Model you built', kitKind = 'model' } = props;
   const { p, r, t } = usePlace(props);
+  const tag = useKitTag(kitKind, props, kitLabel);
   const k = at === undefined ? 1 : popIn(t, at);
   if (k <= 0) return null;
   const hopH = hop ? Math.abs(Math.sin(t * 6)) * (typeof hop === 'number' ? hop : 0.5) : 0;
   const y = p[1] + hopH + (bob ? Math.sin(t * 2.4) * bob : 0);
   const pu = pulse ? Math.sin(t * 3) * 0.04 * pulse : 0;
   return (
-    <group position={[p[0], p[1], p[2]]}>
+    <group position={[p[0], p[1], p[2]]} userData={tag}>
       {shadow > 0 && p[1] < 0.5 && <Blob r={shadow * scale * k} />}
       <group position={[0, y - p[1], 0]} rotation={[0, r + deg(spin * t), deg(tilt + (sway ? Math.sin(t * 3) * sway : 0))]} scale={[scale * k * (1 - pu), scale * k * (1 + pu), scale * k * (1 - pu)]}>
         {children}

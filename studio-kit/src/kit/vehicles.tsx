@@ -2,7 +2,7 @@
 // Car (12 kinds; emergency lights exist only on police / ambulance / firetruck), Bike, Boat, Plane, Helicopter,
 // Rocket, Ufo, Train, AirBalloon.
 import React from 'react';
-import { Blob, deg, kitWarn, P, pick, popIn, usePlace, useTextTexture, type Placed, type V3 } from './core3d';
+import { Blob, deg, kitWarn, P, pick, popIn, tagged, usePlace, useTextTexture, type Placed, type V3 } from './core3d';
 import { shade } from './people';
 import { Flame, Puffs } from './things';
 
@@ -52,7 +52,7 @@ export interface CarProps extends Placed {
  * A civilian car NEVER has police lights: lights and sirens exist only on kind="police" | "ambulance" | "firetruck".
  * Keep one car the SAME in every shot: same kind, color and plate.
  */
-export const Car: React.FC<CarProps> = (props) => {
+const CarImpl: React.FC<CarProps> = (props) => {
   const { plate, siren, brake, lights, flames, smoke, bounce = 0, tilt = 0, scale = 1, at, driver, cargo } = props;
   const kind = pick('Car', props.kind, Object.keys(CARS) as CarKind[], 'sedan');
   const emergency = EMERGENCY.includes(kind);
@@ -143,6 +143,7 @@ export const Car: React.FC<CarProps> = (props) => {
     </group>
   );
 };
+export const Car = tagged('vehicle', (p: any) => `the ${p.kind ?? 'sedan'} car`, CarImpl);
 const PlateTex: React.FC<{ plate: string; z: number; y: number; front?: boolean }> = ({ plate, z, y, front }) => {
   const tex = useTextTexture(plate, 256, 56, '#ffffff', '#111111', '#1f4fbf');
   return <mesh position={[0, y, z]} rotation={[0, front ? 0 : Math.PI, 0]}><planeGeometry args={[0.82, 0.18]} /><meshBasicMaterial map={tex} /></mesh>;
@@ -153,7 +154,7 @@ const TaxiSign: React.FC<{ y: number; z: number; text: string }> = ({ y, z, text
 };
 
 /** A bicycle (wheels turn when moving). `rider` draws a simple seated rider in those colours. */
-export const Bike: React.FC<Placed & { color?: string; rider?: boolean | { skin?: string; shirt?: string; pants?: string; hair?: string; helmet?: string } }> = (props) => {
+const BikeImpl: React.FC<Placed & { color?: string; rider?: boolean | { skin?: string; shirt?: string; pants?: string; hair?: string; helmet?: string } }> = (props) => {
   const { color = '#d8342c', rider, scale = 1, at } = props;
   const { p, r, d, moving, t } = usePlace(props);
   const k = at === undefined ? 1 : popIn(t, at);
@@ -184,9 +185,10 @@ export const Bike: React.FC<Placed & { color?: string; rider?: boolean | { skin?
     </group>
   );
 };
+export const Bike = tagged('vehicle', () => 'the bike', BikeImpl);
 
 /** A boat on Water. `kind` sail | motor | row. Rocks gently. */
-export const Boat: React.FC<Placed & { kind?: 'sail' | 'motor' | 'row'; color?: string; sail?: string }> = (props) => {
+const BoatImpl: React.FC<Placed & { kind?: 'sail' | 'motor' | 'row'; color?: string; sail?: string }> = (props) => {
   const { color = '#f4f1ea', sail = '#ffffff', scale = 1, at } = props;
   const kind = pick('Boat', props.kind, ['sail', 'motor', 'row'] as const, 'sail');
   const { p, r, t } = usePlace(props);
@@ -203,9 +205,10 @@ export const Boat: React.FC<Placed & { kind?: 'sail' | 'motor' | 'row'; color?: 
     </group>
   );
 };
+export const Boat = tagged('vehicle', () => 'the boat', BoatImpl);
 
 /** An airliner-style plane (give `pos[1]` for height; flies along `path`). */
-export const Plane: React.FC<Placed & { color?: string; stripe?: string }> = (props) => {
+const PlaneImpl: React.FC<Placed & { color?: string; stripe?: string }> = (props) => {
   const { color = '#f4f6f8', stripe = '#2d6bff', scale = 1, at } = props;
   const { p, r, t } = usePlace(props);
   const k = at === undefined ? 1 : popIn(t, at);
@@ -223,9 +226,10 @@ export const Plane: React.FC<Placed & { color?: string; stripe?: string }> = (pr
     </group>
   );
 };
+export const Plane = tagged('vehicle', () => 'the plane', PlaneImpl);
 
 /** A helicopter (the rotor spins; give `pos[1]` for height). */
-export const Helicopter: React.FC<Placed & { color?: string }> = (props) => {
+const HelicopterImpl: React.FC<Placed & { color?: string }> = (props) => {
   const { color = '#e0352f', scale = 1, at } = props;
   const { p, r, t } = usePlace(props);
   const k = at === undefined ? 1 : popIn(t, at);
@@ -243,9 +247,10 @@ export const Helicopter: React.FC<Placed & { color?: string }> = (props) => {
     </group>
   );
 };
+export const Helicopter = tagged('vehicle', () => 'the helicopter', HelicopterImpl);
 
 /** A rocket. `launch` = the second it takes off (flames, smoke, then it rises). */
-export const Rocket: React.FC<Placed & { color?: string; accent?: string; launch?: number }> = (props) => {
+const RocketImpl: React.FC<Placed & { color?: string; accent?: string; launch?: number }> = (props) => {
   const { color = '#f4f6f8', accent = '#e0352f', launch, scale = 1, at } = props;
   const { p, r, t } = usePlace(props);
   const k = at === undefined ? 1 : popIn(t, at);
@@ -264,9 +269,10 @@ export const Rocket: React.FC<Placed & { color?: string; accent?: string; launch
     </group>
   );
 };
+export const Rocket = tagged('vehicle', () => 'the rocket', RocketImpl);
 
 /** A flying saucer (hovers, lights blink; `beam` shines a light cone down). */
-export const Ufo: React.FC<Placed & { color?: string; beam?: boolean }> = (props) => {
+const UfoImpl: React.FC<Placed & { color?: string; beam?: boolean }> = (props) => {
   const { color = '#9aa3ad', beam, scale = 1, at } = props;
   const { p, r, t } = usePlace(props);
   const k = at === undefined ? 1 : popIn(t, at);
@@ -280,9 +286,10 @@ export const Ufo: React.FC<Placed & { color?: string; beam?: boolean }> = (props
     </group>
   );
 };
+export const Ufo = tagged('vehicle', () => 'the UFO', UfoImpl);
 
 /** A train: a locomotive and `cars` wagons, on its own track along the path. */
-export const Train: React.FC<Placed & { color?: string; cars?: number }> = (props) => {
+const TrainImpl: React.FC<Placed & { color?: string; cars?: number }> = (props) => {
   const { color = '#2f7d4f', cars = 2, scale = 1, at } = props;
   const { p, r, d, t } = usePlace(props);
   const k = at === undefined ? 1 : popIn(t, at);
@@ -307,9 +314,10 @@ export const Train: React.FC<Placed & { color?: string; cars?: number }> = (prop
     </group>
   );
 };
+export const Train = tagged('vehicle', () => 'the train', TrainImpl);
 
 /** A hot-air balloon (floats; give `pos[1]` for height). */
-export const AirBalloon: React.FC<Placed & { color?: string; color2?: string }> = (props) => {
+const AirBalloonImpl: React.FC<Placed & { color?: string; color2?: string }> = (props) => {
   const { color = '#e0352f', color2 = '#f2c230', scale = 1, at } = props;
   const { p, r, t } = usePlace(props);
   const k = at === undefined ? 1 : popIn(t, at);
@@ -324,3 +332,4 @@ export const AirBalloon: React.FC<Placed & { color?: string; color2?: string }> 
     </group>
   );
 };
+export const AirBalloon = tagged('vehicle', () => 'the hot-air balloon', AirBalloonImpl);

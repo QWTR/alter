@@ -239,7 +239,7 @@ export const Item: React.FC<ItemProps> = ({ kind, color, color2, text, ...rest }
   const t = useTime();
   const k = pick('Item', kind, ITEMS, 'box');
   const { node, shadow } = itemParts(k, color, color2, text, t);
-  return <Model shadow={shadow} {...rest}>{node}</Model>;
+  return <Model shadow={shadow} kitLabel={`the ${kind}`} {...rest}>{node}</Model>;
 };
 
 /** A friendly robot (a character: it can walk a path, wave, talk; `mood` smile | sad | angry | flat). */
@@ -248,7 +248,7 @@ export const Robot: React.FC<Placed & { color?: string; accent?: string; mood?: 
   const t = useTime();
   const eyeH = mood === 'angry' ? 0.05 : 0.1;
   return (
-    <Model shadow={0.5} {...rest} bob={rest.path ? 0.03 : 0.015}>
+    <Model shadow={0.5} kitLabel="the robot" {...rest} bob={rest.path ? 0.03 : 0.015}>
       <P shape="disc" size={[0.5, 0.2, 0.5]} pos={[0, 0.12, 0]} rot={[0, 0, 90]} color="#3a3d44" />
       <P size={[0.7, 0.75, 0.5]} pos={[0, 0.72, 0]} radius={0.12} color={color} metal={0.3} shine={0.6} />
       <P shape="box" size={[0.4, 0.26, 0.02]} pos={[0, 0.78, 0.255]} color="#22252b" />

@@ -3,7 +3,7 @@
 import React from 'react';
 import * as THREE from 'three';
 import { rand } from './stage';
-import { Blob, deg, P, pick, popIn, usePlace, useTextTexture, type Placed, type V3 } from './core3d';
+import { Blob, deg, kitWarn, P, pick, popIn, useKitTag, usePlace, useTextTexture, type Placed, type V3 } from './core3d';
 
 /** A darker / lighter version of a colour (k < 1 darker, > 1 lighter). */
 export function shade(hex: string, k: number): string {
@@ -14,11 +14,13 @@ export function shade(hex: string, k: number): string {
 }
 
 const MOODS = ['flat', 'smile', 'laugh', 'sad', 'shout', 'angry', 'surprised', 'sleep', 'love'] as const;
-const POSES = ['stand', 'sit', 'lie', 'cheer', 'point', 'think', 'phone', 'carry', 'shrug', 'facepalm', 'dance', 'hips'] as const;
+const POSES = ['stand', 'sit', 'lie', 'cheer', 'point', 'think', 'phone', 'text', 'carry', 'shrug', 'facepalm', 'dance', 'hips', 'throw'] as const;
 const HAIRS = ['short', 'long', 'bun', 'ponytail', 'curly', 'bald', 'mohawk', 'bob'] as const;
 const HATS = ['none', 'hair', 'cap', 'helmet', 'beanie', 'tophat', 'chef', 'crown', 'cowboy', 'party', 'hardhat', 'headphones'] as const;
 const OUTFITS = ['tshirt', 'hoodie', 'suit', 'dress', 'apron', 'coat', 'vest', 'uniform', 'tank'] as const;
-const HOLDS = ['none', 'phone', 'cup', 'bag', 'briefcase', 'book', 'flowers', 'box', 'umbrella', 'mic', 'sign', 'balloon', 'bottle', 'pizza', 'money', 'laptop'] as const;
+const HOLDS = ['none', 'phone', 'cup', 'bag', 'briefcase', 'book', 'flowers', 'box', 'umbrella', 'mic', 'sign', 'balloon', 'bottle', 'pizza', 'money', 'laptop', 'ball', 'rock', 'snowball', 'paper'] as const;
+/** What can be thrown (it leaves the hand and flies). */
+const THROWABLE = ['ball', 'rock', 'snowball', 'paper', 'phone', 'cup', 'bottle', 'book', 'pizza', 'money', 'flowers', 'mic'] as const;
 
 export interface PersonProps extends Placed {
   skin?: string; shirt?: string; pants?: string; hair?: string; shoes?: string;
@@ -31,9 +33,9 @@ export interface PersonProps extends Placed {
   outfit?: (typeof OUTFITS)[number];
   /** flat | smile | laugh | sad | shout | angry | surprised | sleep | love */
   mood?: (typeof MOODS)[number];
-  /** stand | sit | lie | cheer | point | think | phone | carry | shrug | facepalm | dance | hips */
+  /** stand | sit | lie | cheer | point | think | phone (a call, phone at the ear) | text (looks at the phone in the hand) | carry | shrug | facepalm | dance | hips | throw (needs throwAt) */
   pose?: (typeof POSES)[number];
-  /** something in the hand: phone | cup | bag | briefcase | book | flowers | box | umbrella | mic | sign | balloon | bottle | pizza | money | laptop */
+  /** something in the hand: phone | cup | bag | briefcase | book | flowers | box | umbrella | mic | sign | balloon | bottle | pizza | money | laptop | ball | rock | snowball | paper */
   hold?: (typeof HOLDS)[number];
   holdColor?: string;
   /** text on a held sign */
@@ -51,6 +53,12 @@ export interface PersonProps extends Placed {
   height?: number;
   /** wider / slimmer body (1 = normal) */
   build?: number;
+  /** a real throw: the second the thing leaves the hand (the arm winds up ~0.6 s before) */
+  throwAt?: number;
+  /** where it lands [x, y, z] (y = height: 0 on the ground, ~1.2 at someone's chest). Default: 5 m ahead */
+  throwTo?: V3;
+  /** what is thrown: ball | rock | snowball | paper | phone | cup | bottle | book | pizza | money | flowers | mic (default: what `hold` is, else ball) */
+  throwItem?: string;
 }
 
 const HeldSign: React.FC<{ text: string; color: string }> = ({ text, color }) => {
@@ -82,8 +90,69 @@ const Held: React.FC<{ kind: (typeof HOLDS)[number]; color: string; text?: strin
     case 'money': return <group position={h} rotation={[deg(40), 0, 0]}>{[-12, 0, 12].map((a) => <P key={a} shape="box" size={[0.14, 0.28, 0.01]} pos={[a / 120, 0.1, 0.03]} rot={[0, 0, a]} color="#5fb66a" />)}</group>;
     case 'laptop': return <group position={[0, -0.36, 0.14]} rotation={[deg(80), 0, 0]}><P size={[0.5, 0.34, 0.03]} radius={0.01} color="#b9bec7" metal={0.4} /><P shape="box" size={[0.5, 0.32, 0.02]} pos={[0, 0.17, 0.15]} rot={[-75, 0, 0]} color="#2a2d33" /></group>;
     case 'sign': return <HeldSign text={text ?? '!'} color={color} />;
+    case 'ball': return <P shape="ball" size={0.22} pos={[0, -0.42, 0.06]} color={color === '#e8e2d0' ? '#e8462f' : color} shine={0.5} />;
+    case 'rock': return <P shape="round" size={[0.17, 0.13, 0.15]} pos={[0, -0.42, 0.05]} color={color === '#e8e2d0' ? '#8a8a85' : color} flat />;
+    case 'snowball': return <P shape="ball" size={0.17} pos={[0, -0.42, 0.05]} color="#f6f9fc" />;
+    case 'paper': return <P shape="ball" size={0.13} pos={[0, -0.41, 0.05]} color="#f4f1e6" flat />;
     default: return null;
   }
+};
+
+// ---------- the phone held right ----------
+/** A call: the hand at the ear, the phone upright along the cheek. */
+const PHONE_CALL: [number, number, number] = [-1.83, 0.08, -2.15];
+/** Reading / texting: the forearm up in front of the chest, the screen facing the eyes. */
+const PHONE_TEXT: [number, number, number] = [-0.4, -0.55, -1.35];
+const PhoneBody: React.FC = () => <><P size={[0.16, 0.3, 0.03]} radius={0.02} color="#16181d" /><P shape="box" size={[0.13, 0.26, 0.005]} pos={[0, 0, 0.018]} color="#7fd2ff" glow={1.2} /></>;
+const PhoneAtEar: React.FC = () => <group position={[-0.07, -0.4, 0]} rotation={[deg(33), deg(-85), deg(-176)]}><PhoneBody /></group>;
+const PhoneToRead: React.FC = () => <group position={[0, -0.4, 0.05]} rotation={[deg(-8), deg(-31), deg(-178)]}><PhoneBody /></group>;
+
+// ---------- a real throw ----------
+type Arm = [number, number, number];
+const lerp3 = (a: number[], b: number[], k: number): Arm => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+const HOLD_ARM: Arm = [-0.5, 0.08, -1.1];
+const COCKED: Arm = [-3.3, 0.18, -1.95]; // arm up and back, the hand behind the head
+const RELEASE: Arm = [-1.75, 0.08, -0.2]; // arm straight forward: the moment it lets go
+const FOLLOW: Arm = [-0.75, 0.05, -0.25]; // follow-through down
+const smooth = (x: number) => x * x * (3 - 2 * x);
+/** The throwing arm (u = seconds from the release), or null when it is not throwing. */
+function throwArm(u: number, i: number): Arm | null {
+  if (i === 0) return u > -0.6 && u < 0.4 ? [-1.25, 0.15, -0.15] : null; // the other arm aims forward
+  if (u < -0.9) return HOLD_ARM;
+  if (u < -0.15) return lerp3(HOLD_ARM, COCKED, smooth(Math.min(1, (u + 0.9) / 0.6)));
+  if (u < 0) return lerp3(COCKED, RELEASE, (u + 0.15) / 0.15);
+  if (u < 0.3) return lerp3(RELEASE, FOLLOW, smooth(u / 0.3));
+  if (u < 0.8) return lerp3(FOLLOW, [0, 0.07, -0.12], smooth((u - 0.3) / 0.5));
+  return null;
+}
+const throwLean = (u: number) => (u < -0.6 ? 0 : u < -0.15 ? -0.12 * smooth((u + 0.6) / 0.45) : u < 0.25 ? -0.12 + 0.4 * smooth((u + 0.15) / 0.4) : u < 0.8 ? 0.28 * (1 - smooth((u - 0.25) / 0.55)) : 0);
+/** Where the hand lets go, in the world (the arm at RELEASE). */
+function releasePoint(p: V3, r: number, all: number, height: number, build: number): V3 {
+  const m = new THREE.Matrix4().makeTranslation(p[0], p[1], p[2])
+    .multiply(new THREE.Matrix4().makeRotationY(r))
+    .multiply(new THREE.Matrix4().makeScale(all, all * height, all))
+    .multiply(new THREE.Matrix4().makeTranslation(0.4 * build, 1.52, 0))
+    .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(RELEASE[0], 0, RELEASE[1])))
+    .multiply(new THREE.Matrix4().makeTranslation(0, -0.34, 0))
+    .multiply(new THREE.Matrix4().makeRotationX(RELEASE[2]));
+  const v = new THREE.Vector3(0, -0.42, 0.05).applyMatrix4(m);
+  return [v.x, v.y, v.z];
+}
+/** The thrown thing: out of the hand on an arc, spinning, then it rests where it landed. */
+const Flight: React.FC<{ kind: (typeof HOLDS)[number]; color: string; t: number; at: number; from: V3; to: V3; origin: V3 }> = ({ kind, color, t, at, from, to, origin }) => {
+  const dist = Math.hypot(to[0] - from[0], to[2] - from[2]);
+  const dur = Math.min(1.6, Math.max(0.35, dist / 8));
+  const apex = Math.max(0.35, dist * 0.16);
+  const s = Math.min(1, (t - at) / dur);
+  const rest = to[1] < 0.15 ? 0.09 : 0; // on the ground it lies there, it does not sink
+  const x = from[0] + (to[0] - from[0]) * s, z = from[2] + (to[2] - from[2]) * s;
+  const y = from[1] + (to[1] + rest - from[1]) * s + apex * 4 * s * (1 - s);
+  const spin = (s < 1 ? t - at : dur) * 14;
+  return (
+    <group position={[x - origin[0], y - origin[1], z - origin[2]]} rotation={[spin, spin * 0.4, 0]}>
+      <group position={[0, 0.42, -0.05]}><Held kind={kind} color={color} t={t} /></group>
+    </group>
+  );
 };
 
 /**
@@ -100,9 +169,22 @@ export const Person: React.FC<PersonProps> = (props) => {
   const hat = hatRaw === 'hair' ? 'none' : hatRaw;
   const outfit = pick('Person outfit', props.outfit, OUTFITS, 'tshirt');
   let hold = pick('Person hold', props.hold, HOLDS, 'none');
-  if (pose === 'phone' && hold === 'none') hold = 'phone';
+  if ((pose === 'phone' || pose === 'text') && hold === 'none') hold = 'phone';
   if (pose === 'carry' && hold === 'none') hold = 'box';
   const { p, r, d, moving, t } = usePlace(props);
+  const allK = scale * (age === 'child' ? 0.62 : 1);
+  // the scene check sees the body (not swinging arms or held things); sitting / lying may touch furniture
+  const tag = useKitTag('person', props, `the person in the ${shirt} shirt`, {
+    body: pose === 'lie' ? undefined : [0.52 * allK * build, (pose === 'sit' ? 1.6 : 2.15) * allK * height, 0.36 * allK],
+    soft: pose === 'sit' || pose === 'lie',
+  });
+  // a throw: the arm winds up, the thing leaves the hand at throwAt and flies to throwTo
+  let throwAt = props.throwAt;
+  if (throwAt === undefined && pose === 'throw') { kitWarn('Person pose "throw" needs throwAt (the second the thing leaves the hand) and throwTo [x, y, z]. Used throwAt 1.'); throwAt = 1; }
+  const throwKind = props.throwItem ?? ((THROWABLE as readonly string[]).includes(hold) ? hold : 'ball');
+  if (throwAt !== undefined && !(THROWABLE as readonly string[]).includes(throwKind)) kitWarn(`Person throwItem "${throwKind}" cannot be thrown (available: ${THROWABLE.join(', ')}). Used "ball".`);
+  const thrown = ((THROWABLE as readonly string[]).includes(throwKind) ? throwKind : 'ball') as (typeof HOLDS)[number];
+  if (throwAt !== undefined) hold = t < throwAt ? thrown : hold === thrown ? 'none' : hold;
   const k = at === undefined ? 1 : popIn(t, at);
   if (k <= 0) return null;
 
@@ -130,11 +212,16 @@ export const Person: React.FC<PersonProps> = (props) => {
     const side = i ? 1 : -1;
     const base: [number, number, number] = [-side * swing * 0.9, 0.07, walking ? -0.35 - (run ? 0.9 : 0) : -0.12];
     if (wave && i === 1) return [0, 2.5 + Math.sin(t * 10) * 0.3, -0.5];
+    if (throwAt !== undefined) {
+      const a = throwArm(t - throwAt, i);
+      if (a) return a;
+    }
     switch (pose) {
       case 'cheer': return [0, 2.55 + Math.sin(t * 9 + i) * 0.2, -0.3];
       case 'point': return i === 1 ? [-1.5, 0.05, 0] : base;
       case 'think': return i === 1 ? [-0.75, 0.1, -2.15] : [-0.2, 0.05, -1.5];
-      case 'phone': return i === 1 ? [-0.95, 0.12, -1.75] : base;
+      case 'phone': return i === 1 ? PHONE_CALL : base;
+      case 'text': return i === 1 ? PHONE_TEXT : base;
       case 'facepalm': return i === 1 ? [-1.05, -0.25, -2.25] : base;
       case 'carry': return [-0.55, 0.05, -1.05];
       case 'shrug': return [-0.1, 0.5, -1.7];
@@ -155,8 +242,8 @@ export const Person: React.FC<PersonProps> = (props) => {
   const blink = mood === 'sleep' || ((t + seed * 3) % 3.1) < 0.12;
   const browTilt = mood === 'sad' ? 0.38 : mood === 'angry' ? -0.45 : 0;
   const browY = mood === 'surprised' ? 2.1 : 2.065;
-  const headRot: V3 = [nod ? Math.sin(t * 7) * 0.22 : mood === 'sad' ? 0.18 : 0, no ? Math.sin(t * 8) * 0.35 : 0, pose === 'think' ? 0.12 : 0];
-  const lean = (run && walking ? 0.22 : 0) + (age === 'elder' ? 0.1 : 0);
+  const headRot: V3 = [nod ? Math.sin(t * 7) * 0.22 : pose === 'text' ? 0.3 : mood === 'sad' ? 0.18 : 0, no ? Math.sin(t * 8) * 0.35 : 0, pose === 'think' ? 0.12 : 0];
+  const lean = (run && walking ? 0.22 : 0) + (age === 'elder' ? 0.1 : 0) + (throwAt !== undefined ? throwLean(t - throwAt) : 0);
   const sitDrop = sit ? -0.4 : 0;
   const childHead = age === 'child' ? 1.28 : 1;
   const all = scale * k * (age === 'child' ? 0.62 : 1);
@@ -199,7 +286,7 @@ export const Person: React.FC<PersonProps> = (props) => {
             <group position={[0, -0.34, 0]} rotation={[el, 0, 0]}>
               <P size={[0.17, 0.36, 0.2]} pos={[0, -0.15, 0]} color={long ? shirt : skin} />
               <P shape="ball" size={[0.17, 0.18, 0.19]} pos={[0, -0.37, 0]} color={skin} />
-              {i === 1 && hold !== 'none' && hold !== 'box' && <Held kind={hold} color={holdColor} text={holdText} t={t} />}
+              {i === 1 && hold !== 'none' && hold !== 'box' && (hold === 'phone' && pose === 'phone' ? <PhoneAtEar /> : hold === 'phone' && pose === 'text' ? <PhoneToRead /> : <Held kind={hold} color={holdColor} text={holdText} t={t} />)}
             </group>
           </group>
         );
@@ -283,8 +370,9 @@ export const Person: React.FC<PersonProps> = (props) => {
   );
 
   return (
-    <group position={[p[0], p[1], p[2]]}>
+    <group position={[p[0], p[1], p[2]]} userData={tag}>
       {p[1] < 0.5 && <Blob r={(pose === 'lie' ? 0.9 : 0.45) * all} />}
+      {throwAt !== undefined && t >= throwAt && <Flight kind={thrown} color={holdColor} t={t} at={throwAt} from={releasePoint(p, r, all, height, build)} to={props.throwTo ?? [p[0] + Math.sin(r) * 5, 0, p[2] + Math.cos(r) * 5]} origin={p} />}
       <group rotation={[0, r, 0]} scale={[all, all * height, all]}>
         {pose === 'lie' ? <group position={[0, 0.2, 0.95]} rotation={[-Math.PI / 2, 0, 0]}>{body}</group> : body}
       </group>

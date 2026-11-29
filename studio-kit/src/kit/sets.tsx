@@ -2,7 +2,7 @@
 // free for the characters (they stand around [0, 0, 0]…[0, 0, 2], facing +z = towards the camera).
 // The camera looks from +z: e.g. pos [3, 2.2, 7], look [0, 1.2, 0]. Indoor sets want <World sky="indoor">.
 import React from 'react';
-import { P, pick, type V3 } from './core3d';
+import { FixedCtx, P, pick, type V3 } from './core3d';
 import { Clouds, Ground, Path, Road, SkyDisc, Stars, Water } from './world';
 import { Barn, Bath, Bed, Bench, Bin, Block, Bush, Chair, Cabinet, Desk, Fence, FloorLamp, Flowers, Fountain, Fridge, Grass, House, Mountains, Picture, Plant, Rock, Room, Rug, Screen, Shelf, Shop, Sink, Sofa, Stage3D, Stove, StreetLamp, Table, Toilet, Tower, Tree, Trees, Tv, Wardrobe, Window } from './places';
 import { Item, Sign } from './things';
@@ -18,7 +18,7 @@ const Podium: React.FC<{ color: string }> = ({ color }) => <><P shape="disc" siz
  * mountains | city | desert (outdoor) · stage | space | studio.
  * `name` is written on the shop / café sign or the board. `wall` / `accent` recolour it. Add your own things next to it.
  */
-export const Scenery: React.FC<{ kind: SetKind | string; name?: string; wall?: string; accent?: string; night?: boolean }> = ({ kind: kd, name, wall, accent, night }) => {
+const SceneryImpl: React.FC<{ kind: SetKind | string; name?: string; wall?: string; accent?: string; night?: boolean }> = ({ kind: kd, name, wall, accent, night }) => {
   const kind = pick("Scenery", kd, SCENERIES, 'park');
   const a = accent ?? '#d8342c';
   switch (kind) {
@@ -214,5 +214,7 @@ export const Scenery: React.FC<{ kind: SetKind | string; name?: string; wall?: s
     );
   }
 };
+/** A whole dressed place. Its own pieces are fixed: they may touch each other, characters may not walk into them. */
+export const Scenery: React.FC<React.ComponentProps<typeof SceneryImpl>> = (p) => <FixedCtx.Provider value={true}><SceneryImpl {...p} /></FixedCtx.Provider>;
 function shade2(hex: string) { return hex === '#f1e6d2' ? '#d9c7a8' : '#cfc6b8'; }
 export type { V3 };

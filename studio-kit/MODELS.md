@@ -10,6 +10,12 @@ Every model takes: `pos={[x, y, z]}` · `face={degrees}` · `scale` · `at={seco
 A wrong `kind` never crashes: the renderer prints `WARN …` and uses a default. **Read every WARN line and fix it.**
 If you import a name that does not exist, the renderer stops with `NOT IN THE KIT: …`.
 
+**The scene check.** On every frame the renderer looks for things that go into each other and prints
+`WARN COLLISION at 2.4 s: Ola at [1.2, -3.1] goes 0.18 m into a wall …` — a person walking through a wall, two people
+standing inside each other, a car driving through someone, an object sunk into a table. **Every COLLISION is a bug in the
+scene: fix it** (move the thing, its path or the timing) and render again until none is left. People need ≈ 0.6 m between them.
+Give characters a `name="Ola"` so the warning says who it is. Walls you build yourself: `<Part solid="wall" … />` so they are checked too.
+
 ## Rule 1 — the world must match the story
 Use only what the script needs. A reel about coffee has a café, cups and people — **no cars**. Vehicles appear only
 when the story is about one or the user asked. Never add a road, a car or a speedometer "for decoration".
@@ -66,8 +72,14 @@ Add your own Items and Models next to it. Do not add a second Ground.
   `outfit` tshirt | hoodie | suit | dress | apron | coat | vest | uniform | tank · `glasses` (true | "sun") · `beard` ·
   `age` adult | child | elder · `height`, `build` (1 = normal)
 - face: `mood` flat | smile | laugh | sad | shout | angry | surprised | sleep | love · `talk` (true or [from, to] s) · `cry` · `nod` · `no`
-- body: `pose` stand | sit | lie | cheer | point | think | phone | carry | shrug | facepalm | dance | hips · `wave` · `jump` · `run`
-- hand: `hold` phone | cup | bottle | bag | briefcase | book | flowers | box | umbrella | mic | sign | balloon | pizza | money | laptop + `holdColor`, `holdText`
+- body: `pose` stand | sit | lie | cheer | point | think | phone (a call: phone at the ear) | text (reading / typing on the phone, head down) |
+  throw | carry | shrug | facepalm | dance | hips · `wave` · `jump` · `run`
+- hand: `hold` phone | cup | bottle | bag | briefcase | book | flowers | box | umbrella | mic | sign | balloon | pizza | money | laptop |
+  ball | rock | snowball | paper + `holdColor`, `holdText`
+- a real throw: `throwAt={1.2} throwTo={[x, y, z]} throwItem="ball|rock|snowball|paper|…"` — the arm winds up, the thing
+  leaves the hand at `throwAt` and flies in an arc to `throwTo` (e.g. the other person's chest, y ≈ 1.2) and stays there.
+  **Never fake a throw** with an Item or Model on a `path` — it starts in the air and does not come from the hand.
+- `name` — who it is (used in the COLLISION warnings).
 - sitting: put a Chair/Sofa at the same `pos` and give `pose="sit"`. Lying on a Bed: same pos, `pos y = 0.5`, `pose="lie"`.
 `<Crowd pos size={[w, d]} count cheer look={[x, z]} />` — up to 40 different people.
 

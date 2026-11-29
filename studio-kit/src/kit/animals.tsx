@@ -2,7 +2,7 @@
 // mouse, elephant, lion, deer), small two-legged ones (chicken, duck, penguin, frog), a fish and the pigeon-like Bird.
 import React from 'react';
 import { rand } from './stage';
-import { Blob, P, pick, popIn, usePlace, type Placed, type V3 } from './core3d';
+import { Blob, P, pick, popIn, tagged, usePlace, type Placed, type V3 } from './core3d';
 import { shade } from './people';
 
 interface Quad {
@@ -219,12 +219,13 @@ const Fish: React.FC<AnimalProps> = (props) => {
  * chicken | duck | penguin | frog | owl | fish. Walks when moving along `path`. `happy` (wags, hops), `sit`, `sleep`, `jump`, `talk`.
  * `color` / `color2` recolour it (a black cat: color="#1d1d1f"); `collar` adds a collar; `scale` makes a giant or a tiny one.
  */
-export const Animal: React.FC<AnimalProps> = (props) => {
+const AnimalImpl: React.FC<AnimalProps> = (props) => {
   const kind = pick('Animal', props.kind, ANIMALS as unknown as readonly string[], 'dog');
   if (kind === 'fish') return <Fish {...props} />;
   if ((BIPEDS as readonly string[]).includes(kind)) return <Biped {...props} kind={kind as (typeof BIPEDS)[number]} />;
   return <Quadruped {...props} kind={kind} q={QUADS[kind]} />;
 };
+export const Animal = tagged('animal', (p: AnimalProps) => `the ${p.kind ?? 'dog'}`, AnimalImpl);
 
 /** A pigeon-like bird. Flaps when `fly` or when moving along a `path` (give `pos[1]` for height). Any `color` (a crow: "#1d1d1f", a parrot: "#2fae5a"). */
 export const Bird: React.FC<Placed & { color?: string; fly?: boolean }> = (props) => {

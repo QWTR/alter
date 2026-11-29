@@ -116,7 +116,13 @@ writeFileSync(join(STUDIO, 'src', 'videos.gen.ts'), `// written by render.mjs\n$
   if (/<Car\b/.test(source) && /<Car\b[^>]*\bsiren\b/.test(source) && !/<Car\b[^>]*kind=["'{]+(police|ambulance|firetruck)/.test(source)) console.error('WARN a <Car> has siren but is not kind="police" | "ambulance" | "firetruck": civilian cars get no emergency lights (the siren prop is ignored).');
 }
 const warns = new Set();
-const onBrowserLog = (log) => { const m = /ALTTER-WARN (.*)/.exec(log.text ?? ''); if (m) warns.add(m[1]); };
+const warnKeys = new Set(); // render tabs each report a problem once: keep the first of the same problem
+const onBrowserLog = (log) => {
+  const m = /ALTTER-WARN (.*)/.exec(log.text ?? ''); if (!m) return;
+  const key = m[1].replace(/-?\d+(\.\d+)?/g, '#');
+  if (warnKeys.has(key)) return;
+  warnKeys.add(key); warns.add(m[1]);
+};
 
 const { bundle } = await import('@remotion/bundler');
 const { renderMedia, renderStill, selectComposition, ensureBrowser } = await import('@remotion/renderer');
