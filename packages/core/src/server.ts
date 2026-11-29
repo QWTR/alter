@@ -39,7 +39,7 @@ import { serverPackageReady, serverSetupScript } from './serverPkg.ts';
 import { applyTeam, removeAgents, removeProjectAgents, removeTeam, squadProject, startSquad, stopSquad } from './squad.ts';
 import { CATALOG, forgetPluginStatus, installCustom, installFromCatalog, pluginStatus, publicPlugins, removePlugin, setPluginEnabled } from './plugins.ts';
 import { detectCli } from './providers/process.ts';
-import { domainFor, ensureRelayKey, vpsSetupScript, publicRemoteSettings, publicUrl, RELAY_HEADER, setRemoteSettings, startTunnel, stopTunnel, tunnelStatus } from './remote.ts';
+import { buyHosted, cancelHostedPurchase, hostedAccount, hostedPortal, domainFor, ensureRelayKey, vpsSetupScript, publicRemoteSettings, publicUrl, RELAY_HEADER, setRemoteSettings, startTunnel, stopTunnel, tunnelStatus } from './remote.ts';
 import { authenticate, claimPairing, lanUrls, revokeDevice, setListening, startPairing } from './pairing.ts';
 import { createProject, deleteProject, getProject, listProjects, updateProject } from './projects.ts';
 import { addComment, addDepartment, addPerson, createTask, deleteDoc, deleteTask, departments, dropProjectMembers, getDoc, getTask, inviteMember, listComments, listDocs, listTasks, makeReport, memberByToken, membersOf, ownerActor, people, personActor, planTasks, publicMember, publicPerson, removeDepartment, removeMember, removePerson, rulesOf, saveDoc, setRules, startWorkspaceAutomations, tasksIcs, updateDepartment, updatePerson, updateTask, workspaceStats } from './workspace.ts';
@@ -814,7 +814,7 @@ route('PUT', '/api/remote', ({ auth, body }) => {
   ownerOnly(auth, 'change the internet settings');
   const patch: Record<string, unknown> = {};
   for (const k of ['mode', 'auto', 'relayUrl', 'relayKey', 'cfToken', 'cfHostname']) if (body[k] !== undefined && body[k] !== '') patch[k] = body[k];
-  if (patch.mode && !['quick', 'relay', 'cloudflare'].includes(patch.mode as string)) throw new HttpError(400, 'Unknown mode');
+  if (patch.mode && !['quick', 'relay', 'cloudflare', 'hosted'].includes(patch.mode as string)) throw new HttpError(400, 'Unknown mode');
   const before = publicRemoteSettings();
   setRemoteSettings(patch);
   // a changed address or key takes effect right away
@@ -904,6 +904,24 @@ route('POST', '/api/hands/crew', async ({ auth, body }) => {
   return { conversations: ids.filter(Boolean), crew };
 });
 
+/** The paid permanent link: start a purchase (the browser opens Stripe), see the account, open the billing page. */
+route('POST', '/api/remote/hosted/buy', ({ auth }) => {
+  ownerOnly(auth, 'buy a permanent link');
+  return buyHosted(listeningPort);
+});
+route('DELETE', '/api/remote/hosted/buy', ({ auth }) => {
+  ownerOnly(auth, 'buy a permanent link');
+  cancelHostedPurchase();
+  return { ok: true };
+});
+route('GET', '/api/remote/hosted', async ({ auth }) => {
+  ownerOnly(auth, 'see the internet settings');
+  return { account: await hostedAccount() };
+});
+route('POST', '/api/remote/hosted/portal', async ({ auth }) => {
+  ownerOnly(auth, 'manage the subscription');
+  return { url: await hostedPortal() };
+});
 /** The PowerShell script that turns a Windows VPS into this ALTTER's relay (address and key filled in). */
 route('POST', '/api/remote/vps', ({ auth, body }) => {
   ownerOnly(auth, 'set up a server');

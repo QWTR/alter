@@ -268,21 +268,38 @@ async function makeGoogle(prompt: string, model: string, aspect: Aspect) {
   return { data: Buffer.from(part.inlineData.data, 'base64'), ext: extOf(part.inlineData.mimeType, '.png') };
 }
 
+/** Why ChatGPT made no picture, in words the user can act on (from Codex's output and its final answer). */
+function chatgptWhy(text: string, answer: string, code: number | null): string {
+  const t = `${answer}\n${text}`;
+  const again = t.match(/try again (?:in|at)[^.\n]*/i)?.[0];
+  if (/usage limit|rate.?limit|too many requests|429|quota/i.test(t)) return `ChatGPT: the account hit its usage limit${again ? ' — ' + again : ''}`;
+  if (/not logged in|401|unauthori[sz]ed|expired token|refresh token/i.test(t)) return 'ChatGPT is not signed in on this computer (Settings → AI → ChatGPT/Codex)';
+  if (/content polic|safety|not allowed|can(?:'|no)t (?:help|create|generate)|unable to (?:create|generate)|refus|violat/i.test(t)) return `ChatGPT refused this picture: ${(answer || t).trim().split('\n')[0].slice(0, 200)}`;
+  if (/image.?gen|image tool|no tool|don'?t have (?:an|the) (?:image|tool)|unknown (?:tool|feature)/i.test(t)) return 'This Codex has no image tool — update Codex (npm i -g @openai/codex) and sign in again';
+  if (/network|ENOTFOUND|ECONN|timed? ?out|stream disconnected|503|502/i.test(t)) return 'No connection to ChatGPT right now — try again';
+  return `ChatGPT did not make an image: ${(answer || text).trim().split('\n').filter(Boolean).pop()?.slice(0, 240) || 'codex exit ' + code}`;
+}
+
 /** ChatGPT through the Codex app: it draws with its image tool and saves the file (about 30–60 s). */
 async function makeChatGPT(prompt: string, aspect: Aspect): Promise<{ data: Buffer; ext: string }> {
   const work = mkdtempSync(join(tmpdir(), 'alter-img-'));
   const started = Date.now();
   const orient = aspect === '1:1' ? 'square 1:1' : `${['9:16', '3:4'].includes(aspect) ? 'vertical' : 'horizontal'} ${aspect}`;
-  const task = `Use your image generation tool to create exactly one image: ${prompt}. Composition: ${orient}.\nThen copy the generated image file into the current directory as image.png. Reply only with the file path.`;
+  const task = `Use your image generation tool to create exactly one image: ${prompt}. Composition: ${orient}.\nThen copy the generated image file into the current directory as image.png. Reply only with the file path. If you cannot make the image, reply with one line saying exactly why.`;
+  const last = join(work, 'answer.txt');
+  let out = '';
+  let code: number | null = 0;
   try {
     await new Promise<void>((res, rej) => {
-      const child = spawn(`codex exec --skip-git-repo-check --ephemeral -s workspace-write -C "${work}" -`, { shell: true, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
-      let err = '';
-      child.stderr.on('data', (d) => { err = (err + d).slice(-1500); });
+      // the image tool switched on explicitly (older Codex keeps it behind a flag); its final answer says why when there is no picture
+      const child = spawn(`codex exec --skip-git-repo-check --ephemeral -s workspace-write -c features.image_generation=true -C "${work}" -o "${last}" -`, { shell: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      const keep = (d: Buffer) => { out = (out + d).slice(-6000); };
+      child.stdout.on('data', keep);
+      child.stderr.on('data', keep);
       const timer = setTimeout(() => child.kill(), 6 * 60_000);
       child.stdin.end(task);
       child.on('error', rej);
-      child.on('close', (code) => { clearTimeout(timer); code ? rej(new Error(`ChatGPT: ${err.trim().split('\n').pop() || 'exit ' + code}`)) : res(); });
+      child.on('close', (c) => { clearTimeout(timer); code = c; res(); });
     });
     let src: string | undefined = join(work, 'image.png');
     if (!existsSync(src)) {
@@ -291,7 +308,7 @@ async function makeChatGPT(prompt: string, aspect: Aspect): Promise<{ data: Buff
       walk(join(homedir(), '.codex', 'generated_images'));
       src = (best as { p: string } | null)?.p;
     }
-    if (!src) throw new Error('ChatGPT did not make an image');
+    if (!src) throw new Error(chatgptWhy(out, existsSync(last) ? readFileSync(last, 'utf8') : '', code));
     return { data: readFileSync(src), ext: extOf(null, '.' + (src.split('.').pop() ?? 'png').toLowerCase()) };
   } finally {
     rmSync(work, { recursive: true, force: true });

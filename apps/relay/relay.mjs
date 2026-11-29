@@ -4,14 +4,31 @@
 // so nothing has to be opened on your computer or router. Zero dependencies, Node 20+.
 //
 //   ALTER_RELAY_KEY=<secret> node relay.mjs            (listens on 127.0.0.1:8787 by default)
-//   env: ALTER_RELAY_PORT, ALTER_RELAY_HOST, ALTER_RELAY_KEY
+//   env: ALTER_RELAY_PORT, ALTER_RELAY_HOST, ALTER_RELAY_KEY — or put them in relay.env next to this file (KEY=value lines)
 // Put an https server in front (setup-vps.ps1 sets up Caddy with a free certificate).
+//
+// Hosted links (optional, for a service that hosts ALTTER links for paying users):
+//   ALTER_HOSTED_DOMAIN=altter.v-room.app   turns it on; each account gets https://<id>.altter.v-room.app
+//                                           (needs a wildcard DNS record and certificate) …
+//   ALTER_HOSTED_PATHS=1                    … or, without a wildcard, https://altter.v-room.app/h/<id> (a cookie picks the computer)
+//   STRIPE_SECRET_KEY, STRIPE_PRICE_ALTTER (a recurring price id), STRIPE_WEBHOOK_SECRET   payments through Stripe Checkout
+//   ALTER_HOSTED_GRACE_DAYS=3               how long a link keeps working after a payment is missed
+// The computer with ALTER_RELAY_KEY stays the main one: requests without an account go to it, exactly as before.
 import { createCipheriv, createECDH, createHash, createHmac, createPrivateKey, randomBytes, sign, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect as tcpConnect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+// relay.env: KEY=value lines (no quotes needed); the process environment wins
+try {
+  for (const line of readFileSync(join(HERE, 'relay.env'), 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && !line.trim().startsWith('#') && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+} catch {}
 
 const PORT = Number(process.env.ALTER_RELAY_PORT || 8787);
 const HOST = process.env.ALTER_RELAY_HOST || '127.0.0.1';
@@ -20,11 +37,12 @@ if (KEY.length < 16) {
   console.error('Set ALTER_RELAY_KEY to a secret of at least 16 characters (e.g. ' + randomBytes(24).toString('base64url') + ')');
   process.exit(1);
 }
-const keyOk = (k) => {
-  const a = Buffer.from(String(k ?? ''));
-  const b = Buffer.from(KEY);
-  return a.length === b.length && timingSafeEqual(a, b);
+const same = (x, y) => {
+  const a = Buffer.from(String(x ?? ''));
+  const b = Buffer.from(String(y ?? ''));
+  return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
 };
+const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- a minimal WebSocket (server side: text frames, ping/pong, close) ----------
 function wsAccept(req, socket) {
@@ -105,67 +123,7 @@ function wsAccept(req, socket) {
   return peer;
 }
 
-// ---------- the one ALTTER connected right now ----------
-let alter = null;
-const waiting = new Map(); // id → { res }
-let seq = 0;
-
-function attach(peer) {
-  if (alter) alter.close(4000);
-  alter = peer;
-  console.log(new Date().toISOString(), 'ALTTER connected');
-  if (toldOffline) pushAll({ title: L('online'), body: '', url: '/', tag: 'alttter-offline', level: 'ok' });
-  toldOffline = false;
-  offlineSince = null;
-  state.clear();
-  const ping = setInterval(() => peer.send(JSON.stringify({ t: 'ping' })), 25_000);
-  peer.onmessage = (text) => {
-    let m;
-    try { m = JSON.parse(text); } catch { return; }
-    if (m.t === 'watch') {
-      watch = { monitors: m.monitors || [], push: m.push || null, labels: m.labels || {} };
-      for (const x of watch.monitors) if (x.status && !state.has(x.id)) state.set(x.id, { status: x.status, next: 0 });
-      try { writeFileSync(WATCH_FILE, JSON.stringify(watch), { mode: 0o600 }); } catch {}
-      return;
-    }
-    const w = waiting.get(m.id);
-    if (!w) return;
-    if (m.t === 'head') {
-      const h = { ...(m.headers || {}) };
-      delete h['transfer-encoding'];
-      delete h.connection;
-      w.res.writeHead(m.status || 502, h);
-      w.res.flushHeaders?.();
-    } else if (m.t === 'data') w.res.write(Buffer.from(m.d, 'base64'));
-    else if (m.t === 'end') {
-      waiting.delete(m.id);
-      w.res.end();
-    }
-  };
-  peer.onclose = () => {
-    clearInterval(ping);
-    if (alter !== peer) return;
-    alter = null;
-    console.log(new Date().toISOString(), 'ALTTER disconnected');
-    for (const [id, w] of waiting) {
-      if (!w.res.headersSent) w.res.writeHead(502, { 'content-type': 'text/plain' });
-      w.res.end();
-      waiting.delete(id);
-    }
-  };
-}
-
-// ---------- watchdog: while the computer is off, the relay keeps an eye on what ALTTER watches ----------
-// ALTTER sends its health checks + the phones' push subscriptions here (frame "watch"); when ALTTER
-// has been gone for a while the relay runs the cheap checks itself and notifies the phones.
-const WATCH_FILE = join(dirname(fileURLToPath(import.meta.url)), 'watch.json');
-let watch = null;
-try { if (existsSync(WATCH_FILE)) watch = JSON.parse(readFileSync(WATCH_FILE, 'utf8')); } catch {}
-const state = new Map(); // monitor id → { status, next }
-let offlineSince = null;
-let toldOffline = false;
-const GRACE = Number(process.env.ALTER_RELAY_GRACE_MS || 90_000);
-
+// ---------- Web Push (encrypted payloads + VAPID) ----------
 const b64u = (b) => Buffer.from(b).toString('base64url');
 const hk = (salt, ikm, info, n) => createHmac('sha256', createHmac('sha256', salt).update(ikm).digest()).update(Buffer.concat([info, Buffer.from([1])])).digest().subarray(0, n);
 function encrypt(sub, payload) {
@@ -190,12 +148,90 @@ function vapidHeader(endpoint, v) {
   const key = createPrivateKey({ key: { kty: 'EC', crv: 'P-256', d: v.privateKey, x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33, 65)) }, format: 'jwk' });
   return `vapid t=${h}.${p}.${b64u(sign('sha256', Buffer.from(`${h}.${p}`), { key, dsaEncoding: 'ieee-p1363' }))}, k=${v.publicKey}`;
 }
-async function pushAll(msg) {
-  if (!watch?.push?.vapid || !watch.push.subs?.length) return;
+
+// ---------- hosted accounts ----------
+const HOSTED = (process.env.ALTER_HOSTED_DOMAIN || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+const PATHS = HOSTED && /^(1|true|yes)$/i.test(process.env.ALTER_HOSTED_PATHS || '');
+const GRACE_DAYS = Number(process.env.ALTER_HOSTED_GRACE_DAYS || 3);
+const DATA = join(HERE, 'hosted');
+const ACCOUNTS = join(DATA, 'accounts.json');
+if (HOSTED) mkdirSync(DATA, { recursive: true });
+let accounts = [];
+try { if (HOSTED && existsSync(ACCOUNTS)) accounts = JSON.parse(readFileSync(ACCOUNTS, 'utf8')); } catch (e) { log('accounts.json unreadable:', e.message); }
+const saveAccounts = () => { const t = ACCOUNTS + '.tmp'; writeFileSync(t, JSON.stringify(accounts, null, 1), { mode: 0o600 }); renameSync(t, ACCOUNTS); };
+const active = (a) => a && !a.disabled && Date.parse(a.until) > Date.now();
+const linkOf = (a) => PATHS ? `https://${HOSTED}/h/${a.id}` : `https://${a.id}.${HOSTED}`;
+const newId = () => { for (;;) { const id = randomBytes(5).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 7); if (id.length === 7 && /^[a-z]/.test(id) && !accounts.some((a) => a.id === id)) return id; } };
+
+// ---------- one tenant = one computer (the main one, or a hosted account) ----------
+const tenants = new Map(); // id → { id, alter, waiting, seq, watch, state, offlineSince, toldOffline }
+function tenant(id) {
+  let t = tenants.get(id);
+  if (!t) {
+    const file = id === 'main' ? join(HERE, 'watch.json') : join(DATA, `watch-${id}.json`);
+    let watch = null;
+    try { if (existsSync(file)) watch = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+    t = { id, file, alter: null, waiting: new Map(), seq: 0, watch, state: new Map(), offlineSince: null, toldOffline: false };
+    tenants.set(id, t);
+  }
+  return t;
+}
+tenant('main');
+if (HOSTED) for (const a of accounts) if (active(a)) tenant(a.id);
+
+function attach(t, peer) {
+  if (t.alter) t.alter.close(4000);
+  t.alter = peer;
+  log(`ALTTER connected (${t.id})`);
+  if (t.toldOffline) pushAll(t, { title: L(t, 'online'), body: '', url: '/', tag: 'alttter-offline', level: 'ok' });
+  t.toldOffline = false;
+  t.offlineSince = null;
+  t.state.clear();
+  const ping = setInterval(() => peer.send(JSON.stringify({ t: 'ping' })), 25_000);
+  peer.onmessage = (text) => {
+    let m;
+    try { m = JSON.parse(text); } catch { return; }
+    if (m.t === 'watch') {
+      t.watch = { monitors: m.monitors || [], push: m.push || null, labels: m.labels || {} };
+      for (const x of t.watch.monitors) if (x.status && !t.state.has(x.id)) t.state.set(x.id, { status: x.status, next: 0 });
+      try { writeFileSync(t.file, JSON.stringify(t.watch), { mode: 0o600 }); } catch {}
+      return;
+    }
+    const w = t.waiting.get(m.id);
+    if (!w) return;
+    if (m.t === 'head') {
+      const h = { ...(m.headers || {}) };
+      delete h['transfer-encoding'];
+      delete h.connection;
+      w.res.writeHead(m.status || 502, h);
+      w.res.flushHeaders?.();
+    } else if (m.t === 'data') w.res.write(Buffer.from(m.d, 'base64'));
+    else if (m.t === 'end') {
+      t.waiting.delete(m.id);
+      w.res.end();
+    }
+  };
+  peer.onclose = () => {
+    clearInterval(ping);
+    if (t.alter !== peer) return;
+    t.alter = null;
+    log(`ALTTER disconnected (${t.id})`);
+    for (const [id, w] of t.waiting) {
+      if (!w.res.headersSent) w.res.writeHead(502, { 'content-type': 'text/plain' });
+      w.res.end();
+      t.waiting.delete(id);
+    }
+  };
+}
+
+// ---------- watchdog: while a computer is off, the relay keeps an eye on what its ALTTER watches ----------
+const GRACE = Number(process.env.ALTER_RELAY_GRACE_MS || 90_000);
+async function pushAll(t, msg) {
+  if (!t.watch?.push?.vapid || !t.watch.push.subs?.length) return;
   const payload = Buffer.from(JSON.stringify({ ...msg, ts: Date.now() }));
-  await Promise.all(watch.push.subs.map((sub) => fetch(sub.endpoint, {
+  await Promise.all(t.watch.push.subs.map((sub) => fetch(sub.endpoint, {
     method: 'POST',
-    headers: { 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400', urgency: msg.level === 'error' ? 'high' : 'normal', authorization: vapidHeader(sub.endpoint, watch.push.vapid) },
+    headers: { 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400', urgency: msg.level === 'error' ? 'high' : 'normal', authorization: vapidHeader(sub.endpoint, t.watch.push.vapid) },
     body: encrypt(sub, payload),
     signal: AbortSignal.timeout(15000),
   }).catch(() => null)));
@@ -216,31 +252,183 @@ async function check(m) {
     return { ok: false, message: e.cause?.code || e.message };
   }
 }
-const L = (k, name) => (watch?.labels?.[k] || k).replace('{name}', name || '');
+const L = (t, k, name) => (t.watch?.labels?.[k] || k).replace('{name}', name || '');
 setInterval(async () => {
-  if (!watch) return;
-  if (alter) { offlineSince = null; return; }
-  offlineSince ??= Date.now();
-  const away = Date.now() - offlineSince;
-  if (away < GRACE) return;
-  if (!toldOffline) {
-    toldOffline = true;
-    pushAll({ title: L('offline'), body: L('offlineBody'), url: '/', tag: 'alttter-offline', level: 'warn' });
-  }
-  for (const m of watch.monitors || []) {
-    const st = state.get(m.id) || { status: m.status || 'unknown', next: 0 };
-    if (Date.now() < st.next) continue;
-    st.next = Date.now() + Math.max(1, m.everyMinutes || 5) * 60_000;
-    state.set(m.id, st);
-    const r = await check(m);
-    const status = r.ok ? 'ok' : 'fail';
-    if (status !== st.status && st.status !== 'unknown' || (status === 'fail' && st.status === 'unknown')) {
-      pushAll({ title: L(status === 'fail' ? 'fail' : 'ok', m.name), body: `${r.message}\n${L('fromRelay')}`, url: m.url || '/', tag: `alert-${m.id}`, level: status === 'fail' ? 'error' : 'ok' });
-      console.log(new Date().toISOString(), 'watchdog', m.name, status, r.message);
+  for (const t of tenants.values()) {
+    if (!t.watch) continue;
+    if (t.alter) { t.offlineSince = null; continue; }
+    t.offlineSince ??= Date.now();
+    if (Date.now() - t.offlineSince < GRACE) continue;
+    if (!t.toldOffline) {
+      t.toldOffline = true;
+      pushAll(t, { title: L(t, 'offline'), body: L(t, 'offlineBody'), url: '/', tag: 'alttter-offline', level: 'warn' });
     }
-    st.status = status;
+    for (const m of t.watch.monitors || []) {
+      const st = t.state.get(m.id) || { status: m.status || 'unknown', next: 0 };
+      if (Date.now() < st.next) continue;
+      st.next = Date.now() + Math.max(1, m.everyMinutes || 5) * 60_000;
+      t.state.set(m.id, st);
+      const r = await check(m);
+      const status = r.ok ? 'ok' : 'fail';
+      if (status !== st.status && st.status !== 'unknown' || (status === 'fail' && st.status === 'unknown')) {
+        pushAll(t, { title: L(t, status === 'fail' ? 'fail' : 'ok', m.name), body: `${r.message}\n${L(t, 'fromRelay')}`, url: m.url || '/', tag: `alert-${m.id}`, level: status === 'fail' ? 'error' : 'ok' });
+        log('watchdog', t.id, m.name, status, r.message);
+      }
+      st.status = status;
+    }
   }
 }, Math.min(20_000, GRACE));
+
+// ---------- Stripe (plain HTTPS calls, no SDK) ----------
+const STRIPE = process.env.STRIPE_SECRET_KEY || '';
+const PRICE = process.env.STRIPE_PRICE_ALTTER || '';
+const WHSEC = process.env.STRIPE_WEBHOOK_SECRET || '';
+const form = (o, pre = '') => Object.entries(o).flatMap(([k, v]) => {
+  const key = pre ? `${pre}[${k}]` : k;
+  return v && typeof v === 'object' ? [form(v, key)] : v === undefined ? [] : [`${encodeURIComponent(key)}=${encodeURIComponent(v)}`];
+}).filter(Boolean).join('&');
+async function stripe(method, path, body) {
+  const r = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${STRIPE}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: body ? form(body) : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || `Stripe ${r.status}`);
+  return j;
+}
+/** A webhook is genuine when its signature matches STRIPE_WEBHOOK_SECRET (and is under 5 minutes old). */
+function stripeSigned(raw, header) {
+  if (!WHSEC || !header) return false;
+  const parts = Object.fromEntries(String(header).split(',').map((p) => p.split('=')).filter((p) => p.length === 2).map(([k, v]) => [k, v]));
+  const ts = Number(parts.t);
+  if (!ts || Math.abs(Date.now() / 1000 - ts) > 300) return false;
+  const mac = createHmac('sha256', WHSEC).update(`${ts}.${raw}`).digest('hex');
+  return String(header).split(',').some((p) => p.startsWith('v1=') && same(p.slice(3), mac));
+}
+const periodEnd = (sub) => new Date(((sub?.current_period_end ?? sub?.items?.data?.[0]?.current_period_end ?? 0) * 1000) + GRACE_DAYS * 86_400_000).toISOString();
+/** After a paid checkout: the account for this claim (created once). */
+async function accountFromSession(sessionId) {
+  const s = await stripe('GET', `checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=subscription`);
+  if (s.status !== 'complete' || !['paid', 'no_payment_required'].includes(s.payment_status)) return null;
+  const claim = s.client_reference_id || s.metadata?.claim;
+  let a = accounts.find((x) => x.session === s.id || (claim && x.claim === claim));
+  if (!a) {
+    a = { id: newId(), key: randomBytes(32).toString('base64url'), claim, session: s.id, customer: s.customer, sub: s.subscription?.id ?? s.subscription, email: s.customer_details?.email ?? '', created: new Date().toISOString(), until: periodEnd(s.subscription) };
+    accounts.push(a);
+    saveAccounts();
+    tenant(a.id);
+    log('hosted: new account', a.id);
+  }
+  return a;
+}
+
+const page = (title, body, status = 200) => [status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ALTTER</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a12;color:#efeef6;font:16px system-ui,sans-serif}div{max-width:460px;text-align:center;padding:24px}h1{font-size:22px}p{opacity:.75;line-height:1.5}a{color:#9b8cff}</style>
+<div><h1>${title}</h1>${body}</div>`];
+const json = (o, status = 200) => [status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }, JSON.stringify(o)];
+const readBody = (req, max = 1 << 20) => new Promise((res, rej) => { let n = 0; const c = []; req.on('data', (d) => { n += d.length; if (n > max) { rej(new Error('too big')); req.destroy(); } else c.push(d); }); req.on('end', () => res(Buffer.concat(c).toString())); req.on('error', rej); });
+const claimOk = (c) => /^[A-Za-z0-9_-]{20,64}$/.test(String(c || ''));
+
+/** The relay's own pages under /_alter/ (health, buying a hosted link, Stripe). Returns null for everything else. */
+async function own(req, url) {
+  const p = url.pathname.replace(/^\/h\/[a-z0-9]+(?=\/_alter\/)/, '');
+  if (p === '/_alter/health') {
+    // the health of the computer this address belongs to (/h/<id>/…, <id>.domain or the cookie), else the main one
+    const hid = url.pathname.match(/^\/h\/([a-z0-9]+)\//)?.[1];
+    const r = hid ? { a: accounts.find((x) => x.id === hid) } : route(req, url);
+    const mine = r.a ? (active(r.a) ? tenant(r.a.id) : null) : r.none ? null : tenants.get('main');
+    if (r.a || r.none) return json({ ok: true, connected: !!mine?.alter, active: !!mine });
+    const main = tenants.get('main');
+    return json({ ok: true, connected: !!main.alter, watching: main.watch?.monitors?.length ?? 0, phones: main.watch?.push?.subs?.length ?? 0, hosted: HOSTED ? { on: true, billing: !!(STRIPE && PRICE), accounts: accounts.filter(active).length, online: [...tenants.values()].filter((t) => t.id !== 'main' && t.alter).length } : { on: false } });
+  }
+  if (!p.startsWith('/_alter/') || p === '/_alter/connect') return null;
+  if (!HOSTED) return json({ error: 'hosted links are not on here' }, 404);
+  // ALTTER asks what hosted links cost / whether buying works here
+  if (p === '/_alter/plans') return json({ ok: true, billing: !!(STRIPE && PRICE), domain: HOSTED, paths: PATHS });
+  // 1) ALTTER opens this in the browser with a claim it made → Stripe Checkout
+  if (p === '/_alter/buy') {
+    const claim = url.searchParams.get('claim');
+    if (!claimOk(claim)) return page('Link wygasł', '<p>Otwórz zakup jeszcze raz z ALTTER-a: Ustawienia → Internet → Stały link ALTTER.</p>', 400);
+    if (!STRIPE || !PRICE) return page('Płatności jeszcze nie działają', '<p>Ten serwer nie ma jeszcze skonfigurowanych płatności. Spróbuj później.</p>', 503);
+    const base = `https://${HOSTED}`;
+    const s = await stripe('POST', 'checkout/sessions', {
+      mode: 'subscription', 'line_items[0][price]': PRICE, 'line_items[0][quantity]': 1, client_reference_id: claim, 'metadata[claim]': claim,
+      'subscription_data[metadata][claim]': claim, allow_promotion_codes: 'true',
+      success_url: `${base}/_alter/paid?session={CHECKOUT_SESSION_ID}`, cancel_url: `${base}/_alter/cancelled`,
+    });
+    return [303, { location: s.url, 'cache-control': 'no-store' }, ''];
+  }
+  // 2) Stripe sends the buyer back here
+  if (p === '/_alter/paid') {
+    const a = await accountFromSession(url.searchParams.get('session') || '').catch((e) => { log('hosted paid:', e.message); return null; });
+    if (!a) return page('Płatność w toku', '<p>Stripe jeszcze nie potwierdził płatności. Odśwież tę stronę za chwilę.</p>', 202);
+    return page('Gotowe — stały link jest Twój', `<p>Wróć do ALTTER-a: połączy się sam w ciągu kilku sekund.</p><p>Twój link:<br><b>${linkOf(a)}</b></p>`);
+  }
+  if (p === '/_alter/cancelled') return page('Zakup przerwany', '<p>Nic nie zostało pobrane. Możesz wrócić do ALTTER-a.</p>');
+  // 3) ALTTER polls with its claim until the account exists, then keeps the key
+  const cm = p.match(/^\/_alter\/claim\/([A-Za-z0-9_-]+)$/);
+  if (cm) {
+    if (!claimOk(cm[1])) return json({ error: 'bad claim' }, 400);
+    const a = accounts.find((x) => x.claim && same(x.claim, cm[1]));
+    if (!a) return json({ ready: false });
+    if (Date.now() - Date.parse(a.created) > 7 * 86_400_000) return json({ error: 'claim expired' }, 410);
+    return json({ ready: true, id: a.id, key: a.key, url: linkOf(a), until: a.until });
+  }
+  // the account's state, for Settings → Internet (the key is the login)
+  if (p === '/_alter/account' || p === '/_alter/portal') {
+    const k = req.headers['x-alter-key'] || url.searchParams.get('key');
+    const a = accounts.find((x) => same(x.key, k));
+    if (!a) return json({ error: 'unknown key' }, 404);
+    if (p === '/_alter/account') return json({ id: a.id, url: linkOf(a), until: a.until, active: active(a), online: !!tenants.get(a.id)?.alter });
+    if (!STRIPE || !a.customer) return json({ error: 'billing off' }, 503);
+    const s = await stripe('POST', 'billing_portal/sessions', { customer: a.customer, return_url: linkOf(a) });
+    return [303, { location: s.url, 'cache-control': 'no-store' }, ''];
+  }
+  // 4) Stripe webhooks keep "until" in step with the subscription
+  if (p === '/_alter/stripe' && req.method === 'POST') {
+    const raw = await readBody(req);
+    if (!stripeSigned(raw, req.headers['stripe-signature'])) return json({ error: 'bad signature' }, 400);
+    const ev = JSON.parse(raw), o = ev.data?.object ?? {};
+    const subId = o.object === 'subscription' ? o.id : o.subscription;
+    const a = accounts.find((x) => (subId && x.sub === subId) || (o.customer && x.customer === o.customer));
+    if (ev.type === 'checkout.session.completed') await accountFromSession(o.id).catch((e) => log('hosted webhook:', e.message));
+    else if (a && ['invoice.paid', 'invoice.payment_succeeded', 'customer.subscription.updated', 'customer.subscription.created'].includes(ev.type)) {
+      const sub = o.object === 'subscription' ? o : await stripe('GET', `subscriptions/${subId}`).catch(() => null);
+      if (sub && ['active', 'trialing', 'past_due'].includes(sub.status)) a.until = periodEnd(sub);
+      else if (sub && ['canceled', 'unpaid', 'incomplete_expired'].includes(sub.status)) a.until = new Date().toISOString();
+      saveAccounts();
+    } else if (a && ev.type === 'customer.subscription.deleted') { a.until = new Date().toISOString(); saveAccounts(); }
+    return json({ received: true });
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+/** Which computer a request is for: the subdomain (<id>.domain), else the cookie set by an /h/<id> link, else the main one. */
+const COOKIE = 'alter_h';
+function route(req, url) {
+  if (!HOSTED) return { t: tenants.get('main') };
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  if (host.endsWith('.' + HOSTED)) {
+    const id = host.slice(0, -HOSTED.length - 1);
+    const a = accounts.find((x) => x.id === id);
+    return a ? { t: active(a) ? tenant(id) : null, a } : { none: true };
+  }
+  const hm = url.pathname.match(/^\/h\/([a-z0-9]+)(\/.*)?$/);
+  if (hm) {
+    const a = accounts.find((x) => x.id === hm[1]);
+    if (!a) return { none: true };
+    // remember the computer for this browser, then continue at the same place without the prefix (the #fragment survives the redirect)
+    return { redirect: (hm[2] || '/') + url.search, cookie: `${COOKIE}=${a.id}; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax` };
+  }
+  const c = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-z0-9]+)`));
+  if (c) {
+    const a = accounts.find((x) => x.id === c[1]);
+    if (a) return { t: active(a) ? tenant(a.id) : null, a };
+  }
+  return { t: tenants.get('main') };
+}
 
 const OFFLINE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ALTTER</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a12;color:#efeef6;font:16px system-ui,sans-serif}
@@ -248,22 +436,37 @@ div{text-align:center;padding:24px}b{font-size:22px}p{opacity:.65}i{display:inli
 <div><b><i></i>ALTTER is offline</b><p>The computer running ALTTER is off or not connected right now.<br>This page refreshes by itself.</p></div>
 <script>if(/ALTTER-App//.test(navigator.userAgent))location.replace('https://localhost/?offline=1');else setTimeout(()=>location.reload(),8000)</script>`;
 
-const server = createServer((req, res) => {
-  if (req.url === '/_alter/health') {
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
-    return res.end(JSON.stringify({ ok: true, connected: !!alter, watching: watch?.monitors?.length ?? 0, phones: watch?.push?.subs?.length ?? 0 }));
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url || '/', 'http://relay');
+  try {
+    const o = await own(req, url);
+    if (o) { res.writeHead(o[0], o[1]); return res.end(o[2]); }
+  } catch (e) {
+    log('relay page error:', e.message);
+    res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end('Something went wrong, try again in a moment.');
   }
-  if (!alter) {
-    const html = (req.headers.accept || '').includes('text/html');
+  const r = route(req, url);
+  if (r.redirect) { res.writeHead(302, { location: r.redirect, 'set-cookie': r.cookie, 'cache-control': 'no-store' }); return res.end(); }
+  const html = (req.headers.accept || '').includes('text/html');
+  if (r.none || (r.a && !r.t)) {
+    res.writeHead(r.none ? 404 : 402, { 'content-type': html ? 'text/html; charset=utf-8' : 'application/json' });
+    return res.end(html ? page(r.none ? 'Nie ma takiego linku' : 'Ten link jest nieaktywny', r.none ? '<p>Sprawdź adres albo poproś o nowy link.</p>' : '<p>Subskrypcja tego linku wygasła. Właściciel może ją odnowić w ALTTER-ze: Ustawienia → Internet.</p>')[2] : JSON.stringify({ error: r.none ? 'no such link' : 'link inactive' }));
+  }
+  const t = r.t;
+  if (!t.alter) {
     res.writeHead(503, { 'content-type': html ? 'text/html; charset=utf-8' : 'application/json', 'retry-after': '8' });
     return res.end(html ? OFFLINE : JSON.stringify({ error: 'ALTTER is offline' }));
   }
-  const id = (++seq).toString(36);
-  const peer = alter;
-  waiting.set(id, { res });
+  const id = (++t.seq).toString(36);
+  const peer = t.alter;
+  t.waiting.set(id, { res });
   const headers = { ...req.headers };
   delete headers.connection;
   delete headers['keep-alive'];
+  // the routing cookie is the relay's, not ALTTER's
+  if (headers.cookie) headers.cookie = String(headers.cookie).split(/;\s*/).filter((c) => !c.startsWith(COOKIE + '=')).join('; ') || undefined;
+  if (!headers.cookie) delete headers.cookie;
   const hasBody = !['GET', 'HEAD'].includes(req.method || 'GET');
   peer.send(JSON.stringify({ t: 'req', id, method: req.method, path: req.url, headers, body: hasBody }));
   if (hasBody) {
@@ -272,21 +475,22 @@ const server = createServer((req, res) => {
   }
   // the browser went away (closed tab, SSE stream dropped) → stop the request on the computer too
   res.on('close', () => {
-    if (waiting.delete(id)) peer.send(JSON.stringify({ t: 'abort', id }));
+    if (t.waiting.delete(id)) peer.send(JSON.stringify({ t: 'abort', id }));
   });
 });
 
 server.on('upgrade', (req, socket) => {
   const url = new URL(req.url, 'http://relay');
-  if (url.pathname !== '/_alter/connect' || req.headers.upgrade?.toLowerCase() !== 'websocket') return socket.destroy();
+  if (!/(^|\/)_alter\/connect$/.test(url.pathname) || req.headers.upgrade?.toLowerCase() !== 'websocket') return socket.destroy();
   const peer = wsAccept(req, socket);
-  if (!keyOk(url.searchParams.get('key'))) {
-    console.log(new Date().toISOString(), 'rejected a connection with a wrong key from', req.headers['x-forwarded-for'] || socket.remoteAddress);
-    return peer.close(4001);
-  }
-  attach(peer);
+  const key = url.searchParams.get('key');
+  if (same(key, KEY)) return attach(tenants.get('main'), peer);
+  const a = HOSTED ? accounts.find((x) => same(x.key, key)) : null;
+  if (a && active(a)) return attach(tenant(a.id), peer);
+  log(a ? `hosted ${a.id}: subscription ended, connection refused` : 'rejected a connection with a wrong key from', a ? '' : req.headers['x-forwarded-for'] || socket.remoteAddress);
+  return peer.close(a ? 4002 : 4001);
 });
 
 server.requestTimeout = 0; // long-lived event streams
 server.headersTimeout = 30_000;
-server.listen(PORT, HOST, () => console.log(`ALTTER Relay on http://${HOST}:${PORT} — waiting for ALTTER to connect`));
+server.listen(PORT, HOST, () => log(`ALTTER Relay on http://${HOST}:${PORT} — waiting for ALTTER to connect${HOSTED ? ` · hosted links on ${PATHS ? HOSTED + '/h/<id>' : '<id>.' + HOSTED}${STRIPE && PRICE ? ' with Stripe' : ' (no billing yet)'}` : ''}`));

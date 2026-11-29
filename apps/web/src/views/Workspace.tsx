@@ -14,6 +14,7 @@ import { BoardPane } from './WorkspaceBoard';
 import { LogPane } from './WorkspaceLog';
 import { useCursorsHidden, useWsCursors, WsCursorLayer } from '../components/WsCursors';
 import { api, enterAsGuest, enterAsMember, invalidate, useData, type Agent, type Conversation, type Status } from '../api';
+import { usePublicBase } from '../publicBase';
 import { MemberDot } from '../components/Presence';
 import { Empty, ICONS, Logo, Modal, ModalHead, PALETTES, Toasts, toast } from '../components/ui';
 import { ago, setLang, useT } from '../i18n';
@@ -423,14 +424,9 @@ export function InviteModal({ open, onClose, projectId, projectName, lanUrls }: 
   const [made, setMade] = useState<WsPerson | null>(null);
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState('');
-  // the computer's own address only works on the computer: prefer the internet link, then the home network
-  const { data: st } = useData<Status & { publicUrl?: string | null }>(open ? '/api/status' : null);
-  // the internet address (relay) works for everyone; the home network only at home
-  const base = useMemo(() => {
-    const own = location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? null : location.origin;
-    return (st?.publicUrl || '').replace(/\/+$/, '') || own || lanUrls[0] || location.origin;
-  }, [lanUrls, st?.publicUrl]);
-  const link = made?.token ? inviteLink(base, made.token, projectName) : '';
+  // only an internet address works for the invited person (never a local IP); it opens by itself when needed
+  const base = usePublicBase(open);
+  const link = made?.token && base ? inviteLink(base, made.token, projectName) : '';
   useEffect(() => { if (link) QRCode.toDataURL(link, { margin: 1, width: 180, color: { dark: '#0b0a12', light: '#ffffff' } }).then(setQr, () => setQr('')); else setQr(''); }, [link]);
   useEffect(() => { if (!open) { setMade(null); setName(''); } }, [open]);
 

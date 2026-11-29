@@ -1114,8 +1114,8 @@ html.has-titlebar .sidebar { padding-top: 12px; }
 .tabs[data-r] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
 .tabs[data-l] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
 .tabs[data-l][data-r] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
-/* wide screens: every tab visible, a second row when needed */
-@media (min-width: 760px) { .tabs { flex-wrap: wrap; overflow: visible; row-gap: 2px; } }
+/* one row everywhere: when the tabs do not fit, they scroll (with a fade on the hidden side) */
+.tabs { flex-wrap: nowrap; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button { white-space: nowrap; flex-shrink: 0; border-radius: 10px 10px 0 0; transition: color .15s, background .2s; }
 .tabs button:hover:not(.active) { color: var(--text-2); background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
@@ -1141,7 +1141,7 @@ html.has-titlebar .sidebar { padding-top: 12px; }
 .composer-tools .chip-select .faint { overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
 .tabs { gap: 0; }
 .tabs button { padding: 10px 11px; gap: 7px; font-size: 13.5px; }
-@media (min-width: 1000px) { .tabs { -webkit-mask-image: none; mask-image: none; } }
+
 
 /* ---------- v0.10: setup / alert cards, agent status, groups, @mentions, voice ---------- */
 .danger-text { color: var(--danger); }
@@ -2304,3 +2304,14 @@ html, body, #root { overflow-x: clip; }
 .rb-ask-opt:disabled { cursor: default; }
 .rb-ask.sent .rb-ask-opt:not(.on) { opacity: .45; }
 .rb-ask-send { align-self: flex-start; }
+
+/* ---------- sharing over the internet: pick a link (quick / own VPS / hosted) ---------- */
+.share-ways { display: grid; gap: 6px; margin-top: 4px; }
+.share-way { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer; transition: border-color .15s, background .15s; }
+.share-way:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.share-way:disabled { opacity: .6; cursor: default; }
+.share-way > svg:first-child { color: var(--accent-strong); flex-shrink: 0; }
+.share-way > svg:last-child { color: var(--muted); flex-shrink: 0; }
+.share-way .grow { display: grid; gap: 2px; min-width: 0; }
+.net-hosted { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.net-hosted > .row { width: 100%; }

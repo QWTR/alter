@@ -1,14 +1,15 @@
-// Settings → Internet: reach this ALTTER from anywhere under an https address (quick link, your own VPS, or Cloudflare).
+// Settings → Internet: reach this ALTTER from anywhere under an https address (quick link, your own VPS, a permanent link we host, or Cloudflare).
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Cloud, Copy, Download, Globe, Loader2, Plug, Power, Server, Zap } from 'lucide-react';
+import { BadgeCheck, Check, Cloud, Copy, CreditCard, Download, ExternalLink, Globe, Loader2, Plug, Power, Server, X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { api, invalidate, useData } from '../api';
 import { useT } from '../i18n';
 import { Field, Segmented, Switch, toast } from './ui';
 
-type Mode = 'quick' | 'relay' | 'cloudflare';
+type Mode = 'quick' | 'relay' | 'hosted' | 'cloudflare';
 interface Remote {
   mode: Mode; auto: boolean; relayUrl: string; cfHostname: string; hasRelayKey: boolean; hasCfToken: boolean;
+  hostedUrl: string; hostedUntil: string; hasHosted: boolean; buying: boolean;
   status: { running: boolean; url: string | null; error?: string; stage?: string };
 }
 
@@ -23,6 +24,7 @@ export function InternetCard() {
   const [cfToken, setCfToken] = useState('');
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState(false);
+  const { data: hosted } = useData<{ account: { url: string; until?: string; active?: boolean; online?: boolean; error?: string } | null }>(data?.mode === 'hosted' && data.hasHosted ? '/api/remote/hosted' : null, 30000);
   if (!data) return <div className="card"><div className="skeleton" style={{ height: 120 }} /></div>;
 
   const st = data.status;
@@ -67,8 +69,30 @@ export function InternetCard() {
       toast((e as Error).message, 'error');
     }
   };
+  const buy = async () => {
+    try {
+      const r = await api<{ url: string }>('/api/remote/hosted/buy', { method: 'POST' });
+      window.open(r.url, '_blank', 'noopener');
+      invalidate('/api/remote');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const cancelBuy = async () => {
+    await api('/api/remote/hosted/buy', { method: 'DELETE' }).catch(() => {});
+    invalidate('/api/remote');
+  };
+  const portal = async () => {
+    try {
+      const r = await api<{ url: string }>('/api/remote/hosted/portal', { method: 'POST' });
+      window.open(r.url, '_blank', 'noopener');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const until = hosted?.account?.until ?? data.hostedUntil;
   const copy = () => st.url && navigator.clipboard?.writeText(st.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); });
-  const errText = err === 'missing' ? t('net.err.missing') : err === 'download' ? t('net.err.download') : err === 'key' ? t('net.err.key') : err === 'offline' ? t('net.err.offline') : err === 'config' ? t('net.err.config') : err ? t('net.err.other', { e: err }) : '';
+  const errText = err === 'missing' ? t('net.err.missing') : err === 'download' ? t('net.err.download') : err === 'key' ? t('net.err.key') : err === 'offline' ? t('net.err.offline') : err === 'config' ? t('net.err.config') : err === 'expired' ? t('net.err.expired') : err ? t('net.err.other', { e: err }) : '';
 
   return (
     <div className="card net-card">
@@ -97,6 +121,7 @@ export function InternetCard() {
         options={[
           { value: 'quick', label: t('net.mode.quick'), icon: Zap },
           { value: 'relay', label: t('net.mode.relay'), icon: Server },
+          { value: 'hosted', label: t('net.mode.hosted'), icon: BadgeCheck },
           { value: 'cloudflare', label: t('net.mode.cloudflare'), icon: Cloud },
         ]}
       />
@@ -128,6 +153,30 @@ export function InternetCard() {
               </div>
             </>
           )}
+          {data.mode === 'hosted' && (
+            <>
+              <p className="small muted">{t('net.hosted.lead')}</p>
+              {data.hasHosted ? (
+                <div className="net-hosted">
+                  <div className="row" style={{ gap: 8 }}><BadgeCheck size={16} /><code className="truncate grow">{data.hostedUrl}</code></div>
+                  <div className="small muted">
+                    {hosted?.account?.active === false ? t('net.hosted.inactive') : until ? t('net.hosted.until', { d: new Date(until).toLocaleDateString() }) : ''}
+                  </div>
+                  <button className="btn sm" onClick={portal}><CreditCard />{t('net.hosted.manage')}</button>
+                </div>
+              ) : data.buying ? (
+                <div className="net-hosted">
+                  <div className="row small" style={{ gap: 8 }}><Loader2 className="spin" size={16} />{t('net.hosted.waiting')}</div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn sm" onClick={buy}><ExternalLink />{t('net.hosted.reopen')}</button>
+                    <button className="btn ghost sm" onClick={cancelBuy}><X />{t('common.cancel')}</button>
+                  </div>
+                </div>
+              ) : (
+                <button className="btn primary" onClick={buy}><CreditCard />{t('net.hosted.buy')}</button>
+              )}
+            </>
+          )}
           {data.mode === 'cloudflare' && (
             <>
               <p className="small muted">{t('net.cf.lead')}</p>
@@ -151,7 +200,7 @@ export function InternetCard() {
           <Switch on={data.auto} onChange={(v) => save({ auto: v })} label={t('net.auto')} />
           <span style={{ cursor: 'pointer' }} onClick={() => save({ auto: !data.auto })}>{t('net.auto')}</span>
         </div>
-        {!st.url && (
+        {!st.url && (data.mode !== 'hosted' || data.hasHosted) && (
           <button className="btn primary" disabled={busy || (st.running && !st.error)} onClick={connect}>
             {busy || (st.running && !st.error) ? <Loader2 className="spin" /> : <Plug />}
             {busy || st.running ? (st.stage === 'download' ? t('net.downloading') : t('net.connecting')) : t('net.connect')}

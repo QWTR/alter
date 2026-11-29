@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HOME, loadConfig, saveConfig } from './config.ts';
-import { bus } from './events.ts';
+import { bus, emit } from './events.ts';
 import { all } from './db.ts';
 
 // ---------- what the relay watches while this computer is off ----------
@@ -33,7 +33,7 @@ function watchFrame() {
   return { t: 'watch', monitors, push: cfg.push?.vapid ? { vapid: cfg.push.vapid, subs: cfg.push.subs ?? [] } : null, labels: WATCH_LABELS[cfg.language] ?? WATCH_LABELS.en };
 }
 
-export type RemoteMode = 'quick' | 'relay' | 'cloudflare';
+export type RemoteMode = 'quick' | 'relay' | 'cloudflare' | 'hosted';
 export interface RemoteSettings {
   mode: RemoteMode;
   /** Open the link by itself when ALTTER starts. */
@@ -42,6 +42,11 @@ export interface RemoteSettings {
   relayKey?: string;
   cfToken?: string;
   cfHostname?: string;
+  /** A paid, permanent link hosted by ALTTER (relay with accounts): its address, the account key, and a purchase waiting for payment. */
+  hostedUrl?: string;
+  hostedKey?: string;
+  hostedUntil?: string;
+  hostedClaim?: string;
 }
 
 export const RELAY_HEADER = 'x-alter-relay';
@@ -65,7 +70,7 @@ export function setRemoteSettings(patch: Partial<RemoteSettings>): RemoteSetting
 /** What the UI may see (no secrets). */
 export const publicRemoteSettings = () => {
   const r = remoteSettings();
-  return { mode: r.mode, auto: r.auto, relayUrl: r.relayUrl ?? '', cfHostname: r.cfHostname ?? '', hasRelayKey: !!r.relayKey, hasCfToken: !!r.cfToken };
+  return { mode: r.mode, auto: r.auto, relayUrl: r.relayUrl ?? '', cfHostname: r.cfHostname ?? '', hasRelayKey: !!r.relayKey, hasCfToken: !!r.cfToken, hostedUrl: r.hostedUrl ?? '', hostedUntil: r.hostedUntil ?? '', hasHosted: !!(r.hostedUrl && r.hostedKey), buying: !!r.hostedClaim };
 };
 
 // ---------- cloudflared (fetched once, ~40 MB, from Cloudflare's GitHub releases) ----------
@@ -145,7 +150,7 @@ export function startTunnel(port: number): Promise<{ url: string | null; error?:
   if (starting) return starting;
   stopTunnel();
   const s = remoteSettings();
-  starting = (s.mode === 'relay' ? startRelay(port, s) : startCloudflared(port, s)).finally(() => (starting = null));
+  starting = (s.mode === 'hosted' ? startRelay(port, { ...s, relayUrl: s.hostedUrl, relayKey: s.hostedKey }, 'hosted') : s.mode === 'relay' ? startRelay(port, s) : startCloudflared(port, s)).finally(() => (starting = null));
   return starting;
 }
 
@@ -208,7 +213,7 @@ async function startCloudflared(port: number, s: RemoteSettings): Promise<{ url:
 // Protocol (JSON text frames):
 //   relay → alter  {t:'req', id, method, path, headers}  {t:'body', id, d:<b64>}  {t:'bend', id}  {t:'abort', id}
 //   alter → relay  {t:'head', id, status, headers}       {t:'data', id, d:<b64>}  {t:'end', id}   {t:'hello', version}
-function startRelay(port: number, s: RemoteSettings): Promise<{ url: string | null; error?: string }> {
+function startRelay(port: number, s: RemoteSettings, mode: RemoteMode = 'relay'): Promise<{ url: string | null; error?: string }> {
   if (!s.relayUrl || !s.relayKey) return Promise.resolve({ url: null, error: 'config' });
   const base = s.relayUrl;
   const wsUrl = base.replace(/^http/, 'ws') + '/_alter/connect?key=' + encodeURIComponent(s.relayKey);
@@ -217,7 +222,7 @@ function startRelay(port: number, s: RemoteSettings): Promise<{ url: string | nu
   let retry: ReturnType<typeof setTimeout> | undefined;
   let backoff = 1000;
   const l: Link = {
-    mode: 'relay',
+    mode,
     url: null,
     stage: 'connect',
     stop: () => {
@@ -292,12 +297,13 @@ function startRelay(port: number, s: RemoteSettings): Promise<{ url: string | nu
         clearTimeout(timer);
         for (const r of pending.values()) r.destroy();
         if (stopped) return;
-        const bad = ev.code === 4001;
+        // 4001 = wrong key, 4002 = the hosted link's subscription ended
+        const bad = ev.code === 4001 || ev.code === 4002;
         l.url = null;
-        l.error = bad ? 'key' : 'offline';
+        l.error = ev.code === 4002 ? 'expired' : bad ? 'key' : 'offline';
         l.stage = 'connect';
         if (bad) {
-          answer({ url: null, error: 'key' });
+          answer({ url: null, error: l.error });
           if (link === l) link = null;
           return;
         }
@@ -315,6 +321,7 @@ function startRelay(port: number, s: RemoteSettings): Promise<{ url: string | nu
 export function autoStartRemote(port: number) {
   const s = remoteSettings();
   if (s.auto) startTunnel(port).catch(() => {});
+  resumeHostedPurchase(port);
 }
 
 // ---------- one-click VPS setup script (domain + key baked in) ----------
@@ -340,4 +347,71 @@ export function vpsSetupScript(domain: string): string {
   const relay = readFileSync(join(relayDir(), 'relay.mjs'));
   const ps = readFileSync(join(relayDir(), 'setup-vps.ps1'), 'utf8');
   return '﻿' + ps.replace("'__DOMAIN__'", `'${domain.replace(/'/g, '')}'`).replace("'__KEY__'", `'${key}'`).replace("'__RELAY_B64__'", `'${relay.toString('base64')}'`);
+}
+
+// ---------- a permanent link hosted by ALTTER (paid) ----------
+// The relay at HOSTED_BASE has accounts: ALTTER opens Stripe Checkout there with a one-time claim it made,
+// then asks for that claim until the payment is through and keeps the account's link + key. Same protocol as a own VPS.
+export const HOSTED_BASE = process.env.ALTER_HOSTED_BASE ?? 'https://altter.v-room.app';
+let claimPoll: ReturnType<typeof setTimeout> | undefined;
+
+/** Starts a purchase: the browser goes to the returned address; this ALTTER connects by itself once it is paid. */
+export function buyHosted(port: number): { url: string } {
+  const claim = remoteSettings().hostedClaim ?? randomBytes(24).toString('base64url');
+  setRemoteSettings({ hostedClaim: claim });
+  pollClaim(port, Date.now() + 2 * 3600_000);
+  return { url: `${HOSTED_BASE}/_alter/buy?claim=${encodeURIComponent(claim)}` };
+}
+function pollClaim(port: number, until: number) {
+  clearTimeout(claimPoll);
+  const tick = async () => {
+    const claim = remoteSettings().hostedClaim;
+    if (!claim) return;
+    try {
+      const r = await fetch(`${HOSTED_BASE}/_alter/claim/${encodeURIComponent(claim)}`, { signal: AbortSignal.timeout(15_000) });
+      const j = (await r.json().catch(() => ({}))) as { ready?: boolean; url?: string; key?: string; until?: string };
+      if (j.ready && j.url && j.key) {
+        setRemoteSettings({ mode: 'hosted', hostedUrl: j.url, hostedKey: j.key, hostedUntil: j.until, hostedClaim: undefined, auto: true });
+        stopTunnel();
+        await startTunnel(port);
+        emit('settings.changed', { remote: true });
+        return;
+      }
+      if (r.status === 410 || r.status === 400) { setRemoteSettings({ hostedClaim: undefined }); return; }
+    } catch { /* offline for a moment: ask again */ }
+    if (Date.now() < until) claimPoll = setTimeout(tick, 5000);
+    else setRemoteSettings({ hostedClaim: undefined });
+  };
+  claimPoll = setTimeout(tick, 3000);
+}
+/** Gives up a purchase that was not paid. */
+export function cancelHostedPurchase() {
+  clearTimeout(claimPoll);
+  setRemoteSettings({ hostedClaim: undefined });
+}
+/** The hosted link's state from the relay (paid until, online). */
+export async function hostedAccount(): Promise<{ url: string; until?: string; active?: boolean; online?: boolean; error?: string } | null> {
+  const s = remoteSettings();
+  if (!s.hostedUrl || !s.hostedKey) return null;
+  try {
+    const r = await fetch(`${HOSTED_BASE}/_alter/account`, { headers: { 'x-alter-key': s.hostedKey }, signal: AbortSignal.timeout(10_000) });
+    const j = (await r.json()) as { url?: string; until?: string; active?: boolean; online?: boolean; error?: string };
+    if (j.until && j.until !== s.hostedUntil) setRemoteSettings({ hostedUntil: j.until });
+    return { url: j.url ?? s.hostedUrl, until: j.until ?? s.hostedUntil, active: j.active, online: j.online, error: j.error };
+  } catch {
+    return { url: s.hostedUrl, until: s.hostedUntil, error: 'offline' };
+  }
+}
+/** Stripe's page for the subscription (change card, cancel). */
+export async function hostedPortal(): Promise<string> {
+  const s = remoteSettings();
+  if (!s.hostedKey) throw new Error('No hosted link');
+  const r = await fetch(`${HOSTED_BASE}/_alter/portal`, { headers: { 'x-alter-key': s.hostedKey }, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+  const to = r.headers.get('location');
+  if (!to) throw new Error('The billing page is not available right now');
+  return to;
+}
+/** A purchase still waiting when ALTTER restarts keeps waiting. */
+export function resumeHostedPurchase(port: number) {
+  if (remoteSettings().hostedClaim) pollClaim(port, Date.now() + 3600_000);
 }

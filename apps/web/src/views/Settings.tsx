@@ -36,7 +36,7 @@ export function SettingsView() {
   ];
 
   return (
-    <div className="page" style={{ maxWidth: 820 }}>
+    <div className="page" style={{ maxWidth: 980 }}>
       <PageHead title={t('settings.title')} />
       <Tabs key={status?.you.kind ?? 'loading'} value={tab} onChange={(v) => navigate(`/settings?tab=${v}`, true)} tabs={tabs} />
       <AnimatePresence mode="wait">

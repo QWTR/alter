@@ -13,6 +13,7 @@ import { MemberDot } from '../components/Presence';
 import { Drawer, Empty, Modal, ModalHead, Segmented, Switch, toast } from '../components/ui';
 import { ago, useT } from '../i18n';
 import { googleLink } from '../components/CalendarAdd';
+import { usePublicBase } from '../publicBase';
 
 // ---------- shared types ----------
 export interface Actor { id: string; name: string; color: string }
@@ -703,7 +704,7 @@ export function CompanyView() {
   const [dept, setDept] = useState('');
   const [person, setPerson] = useState<CompanyPerson | 'new' | null>(null);
   const [filter, setFilter] = useState('');
-  const base = useMemo(() => (st?.publicUrl || '').replace(/\/+$/, '') || (location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? '' : location.origin) || st?.lanUrls?.[0] || location.origin, [st]);
+  const base = usePublicBase(); // an internet address only (never a local IP); opens by itself when needed
   if (!data) return <div style={{ padding: 40, textAlign: 'center' }}><span className="spinner" /></div>;
   const addDept = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -766,7 +767,7 @@ function PersonModal({ person, company, base, onClose }: { person: CompanyPerson
   const [saved, setSaved] = useState<CompanyPerson | null>(person);
   const [qr, setQr] = useState('');
   const [copied, setCopied] = useState(false);
-  const link = saved ? `${base}/#/w/${saved.token}/${encodeURIComponent(saved.name)}` : '';
+  const link = saved && base ? `${base}/#/w/${saved.token}/${encodeURIComponent(saved.name)}` : '';
   useEffect(() => { if (link) QRCode.toDataURL(link, { margin: 1, width: 160 }).then(setQr, () => setQr('')); }, [link]);
   const toggle = (k: 'departmentIds' | 'projectIds', id: string) => setV((x) => ({ ...x, [k]: x[k].includes(id) ? x[k].filter((y) => y !== id) : [...x[k], id] }));
   const save = async (e: React.FormEvent) => {

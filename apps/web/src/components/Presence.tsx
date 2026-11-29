@@ -1,11 +1,12 @@
 // Online sessions in the chat: who is here, their cursors, what they are typing, and the share panel.
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Copy, Globe, Link2, Radio, Users, X } from 'lucide-react';
+import { BadgeCheck, Check, ChevronRight, Copy, Globe, Link2, Loader2, Radio, Server, Users, X, Zap } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { api, clientId, connectRoom, invalidate, sendPresence, useData, type Conversation, type Presence, type RemoteRun, type RoomMember, type Status } from '../api';
 import { useT } from '../i18n';
+import { navigate } from '../router';
 import { spring, Switch, toast } from './ui';
 
 export type RunHandler = (d: { ev: string; cid: string; data: any }) => void;
@@ -201,7 +202,9 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState('');
   const { data: status } = useData<Status>('/api/status', 15_000);
-  const { data: tunnel } = useData<{ running: boolean; url: string | null; error?: string }>(open ? '/api/tunnel' : null, 5000);
+  const { data: tunnel } = useData<{ running: boolean; url: string | null; error?: string; mode?: string; stage?: string }>(open ? '/api/tunnel' : null, 5000);
+  const isOwner = status?.you.kind === 'computer';
+  const { data: remote } = useData<{ mode: string; relayUrl: string; hasRelayKey: boolean; hasHosted: boolean }>(open && isOwner ? '/api/remote' : null, 10_000);
   const [tunnelErr, setTunnelErr] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -241,10 +244,21 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
     await api(`/api/conversations/${conv.id}/share`, { method: 'DELETE' }).catch(() => {});
     refresh();
   };
-  const goOnline = async () => {
+  // the three ways to share over the internet: a free quick link (changes), your own VPS, or a permanent link hosted by ALTTER (paid)
+  const goOnline = async (mode?: 'quick' | 'relay' | 'hosted') => {
+    if (mode === 'relay' && !(remote?.relayUrl && remote.hasRelayKey) || mode === 'hosted' && !remote?.hasHosted) {
+      if (mode !== remote?.mode) await api('/api/remote', { method: 'PUT', body: { mode } }).catch(() => {});
+      setOpen(false);
+      return navigate('/settings?tab=internet');
+    }
     setBusy(true);
     setTunnelErr('');
     try {
+      if (mode && mode !== remote?.mode) {
+        await api('/api/tunnel', { method: 'DELETE' }).catch(() => {});
+        await api('/api/remote', { method: 'PUT', body: { mode } });
+        invalidate('/api/remote');
+      }
       const r = await api<{ url: string | null; error?: string }>('/api/tunnel', { method: 'POST' });
       if (!r.url) setTunnelErr(r.error ?? 'error');
       invalidate('/api/tunnel');
@@ -255,8 +269,9 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
   const copy = (u: string) => navigator.clipboard?.writeText(u).then(() => { setCopied(u); setTimeout(() => setCopied(''), 1500); });
 
   const hash = share ? `/#/s/${share.token}` : '';
-  const bases = [...new Set([...(location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? [] : [location.origin]), ...(status?.lanUrls ?? [])])];
-  const links = share ? [...(tunnel?.url ? [{ url: tunnel.url + hash, net: true }] : []), ...bases.map((b) => ({ url: b + hash, net: false }))] : [];
+  // only internet addresses: a local IP (192.168…, 169.254…) works for nobody outside this network, so it is never offered
+  const here = location.protocol === 'https:' && !/^(localhost|127.|10.|192.168.|169.254.|172.(1[6-9]|2d|3[01]).)/.test(location.hostname) ? location.origin : '';
+  const links = share ? [...new Set([tunnel?.url, here].filter(Boolean) as string[])].map((b) => ({ url: b + hash, net: true })) : [];
   const live = members.length > 1;
   // a QR of the best link: the other person scans it in their ALTTER app (Chats → Join)
   const qrUrl = links[0]?.url ?? '';
@@ -292,7 +307,7 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
                       <button className="btn ghost icon sm" onClick={() => copy(l.url)} title={t('common.copy')}>{copied === l.url ? <Check /> : <Copy />}</button>
                     </div>
                   ))}
-                  {!links.length && <div className="muted small">{t('session.noLan')}</div>}
+
                 </div>
                 {qr && (
                   <div className="share-qr">
@@ -300,9 +315,20 @@ export function ShareButton({ conv, members }: { conv: Conversation; members: Ro
                     <span className="small muted">{t('join.qrHint')}</span>
                   </div>
                 )}
-                {!tunnel?.url && (
-                  <button className="btn sm" style={{ marginTop: 8 }} disabled={busy} onClick={goOnline}><Globe />{t('session.internet')}</button>
+                {tunnel?.url && tunnel.mode && <div className="small muted" style={{ marginTop: 6 }}>{t(tunnel.mode === 'quick' ? 'session.kindQuick' : tunnel.mode === 'hosted' ? 'session.kindHosted' : 'session.kindVps')}</div>}
+                {!links.length && isOwner && (
+                  <div className="share-ways">
+                    <div className="small muted">{busy || tunnel?.running ? <span className="row" style={{ gap: 6 }}><Loader2 className="spin" size={14} />{t('net.connecting')}</span> : t('session.pick')}</div>
+                    {([['quick', Zap], ['relay', Server], ['hosted', BadgeCheck]] as const).map(([m, Icon]) => (
+                      <button key={m} className="share-way" disabled={busy} onClick={() => goOnline(m)}>
+                        <Icon size={16} />
+                        <span className="grow"><b>{t(`session.way.${m}`)}</b><span className="small muted">{t(`session.way.${m}Hint`)}</span></span>
+                        <ChevronRight size={14} />
+                      </button>
+                    ))}
+                  </div>
                 )}
+                {!links.length && !isOwner && <div className="muted small">{t('session.noLink')}</div>}
                 {tunnelErr && (
                   <div className="small muted" style={{ marginTop: 8 }}>
                     {t('session.tunnelFail')}{' '}

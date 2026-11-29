@@ -80,30 +80,45 @@ function codexReady() {
   const r = spawnSync('codex login status', { encoding: 'utf8', shell: true, timeout: 20_000, windowsHide: true });
   return /logged in/i.test(`${r.stdout ?? ''}${r.stderr ?? ''}`);
 }
-function viaCodex(i) {
+/** Why ChatGPT made no picture, in words the user can act on (from Codex's own output and final answer). */
+function codexWhy(text, answer, code) {
+  const t = `${answer}\n${text}`;
+  if (/usage limit|rate.?limit|too many requests|429|quota|try again (in|at)/i.test(t)) return `LIMIT: the ChatGPT account hit its usage limit${(t.match(/try again (?:in|at)[^.\n]*/i) || [''])[0] ? ' — ' + t.match(/try again (?:in|at)[^.\n]*/i)[0] : ''}`;
+  if (/not logged in|401|unauthori[sz]ed|login|expired token|refresh token/i.test(t)) return 'LOGIN: ChatGPT/Codex is not signed in on this computer (Settings → AI → ChatGPT/Codex)';
+  if (/content polic|safety|not allowed|can(?:'|no)t (?:help|create|generate)|unable to (?:create|generate)|refus|violat/i.test(t)) return `REFUSED: ChatGPT refused this picture (${(answer || t).trim().split('\n')[0].slice(0, 200)})`;
+  if (/image.?gen|image tool|no tool|don'?t have (?:an|the) (?:image|tool)|unknown (?:tool|feature)/i.test(t)) return 'NO_TOOL: this Codex has no image tool — update Codex (npm i -g @openai/codex) and sign in again';
+  if (/network|ENOTFOUND|ECONN|timed? ?out|stream disconnected|503|502/i.test(t)) return 'NETWORK: no connection to ChatGPT right now';
+  return `OTHER: ${(answer || text).trim().split('\n').filter(Boolean).pop()?.slice(0, 240) || `codex exit ${code}`}`;
+}
+function viaCodexOnce(i) {
   const work = mkdtempSync(join(tmpdir(), 'alter-img-'));
+  const last = join(work, 'answer.txt');
   const started = Date.now();
-  const task = `${refs.length ? 'Edit the attached image with your image generation tool (it is the base / reference): ' : 'Use your image generation tool to create exactly one image: '}${prompt}\nThen copy the generated image file into the current directory as image.png. Reply only with the file path.`;
+  const task = `${refs.length ? 'Edit the attached image with your image generation tool (it is the base / reference): ' : 'Use your image generation tool to create exactly one image: '}${prompt}\nThen copy the generated image file into the current directory as image.png. Reply only with the file path. If you cannot make the image, reply with one line saying exactly why.`;
   return new Promise((res, rej) => {
-    // the task goes in on stdin ("-"): no quoting trouble with the Windows shell
-    const child = spawn(`codex exec --skip-git-repo-check --ephemeral -s workspace-write -C "${work}"${refs.map((r) => ` -i "${r}"`).join('')} -`, { shell: true, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
-    let errText = '';
-    child.stderr.on('data', (d) => { errText = (errText + d).slice(-2000); });
+    // the task goes in on stdin ("-"): no quoting trouble with the Windows shell; the image tool is switched on explicitly (older Codex has it behind a flag)
+    const child = spawn(`codex exec --skip-git-repo-check --ephemeral -s workspace-write -c features.image_generation=true -C "${work}" -o "${last}"${refs.map((r) => ` -i "${r}"`).join('')} -`, { shell: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    const keep = (d) => { out = (out + d).slice(-6000); };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
     const timer = setTimeout(() => child.kill(), 6 * 60_000);
     child.stdin.end(task);
+    child.on('error', (e) => { clearTimeout(timer); rej(new Error(`OTHER: codex could not start (${e.message}) — is Codex installed?`)); });
     child.on('close', (code) => {
       clearTimeout(timer);
-      const err = code ? { message: errText.trim().split('\n').pop() || `exit ${code}` } : null;
+      let answer = '';
+      try { answer = readFileSync(last, 'utf8'); } catch {}
       let src = join(work, 'image.png');
       if (!existsSync(src)) {
-        // the tool also keeps a copy here
+        // the tool also keeps a copy here (and the Windows sandbox may block the copy into the folder)
         const gen = join(homedir(), '.codex', 'generated_images');
         let best = null;
         const walk = (d) => { try { for (const f of readdirSync(d, { withFileTypes: true })) { const p = join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.(png|jpe?g|webp)$/i.test(f.name)) { const m = statSync(p).mtimeMs; if (m >= started && (!best || m > best.m)) best = { p, m }; } } } catch {} };
         walk(gen);
         src = best?.p;
       }
-      if (!src) { rmSync(work, { recursive: true, force: true }); return rej(new Error(`ChatGPT did not make an image${err ? `: ${String(err.message).split('\n')[0]}` : ''}`)); }
+      if (!src) { rmSync(work, { recursive: true, force: true }); return rej(new Error(codexWhy(out, answer, code))); }
       const f = outFile(i, '.' + (src.split('.').pop() || 'png').toLowerCase());
       mkdirSync(dirname(f), { recursive: true });
       copyFileSync(src, f);
@@ -111,6 +126,14 @@ function viaCodex(i) {
       res(f);
     });
   });
+}
+/** One retry for a passing problem (network); limits, login and refusals are reported at once. */
+async function viaCodex(i) {
+  try { return await viaCodexOnce(i); } catch (e) {
+    if (!/^NETWORK|^OTHER/.test(e.message)) throw e;
+    await sleep(5000);
+    return viaCodexOnce(i);
+  }
 }
 
 // ---------- 2. Gemini ----------
@@ -180,13 +203,18 @@ if (!available.length) {
 
 console.log(`Generating ${n} image(s) ${aspect}${opt.style ? ` · ${opt.style}` : ''} with ${available[0][0]}…`);
 let failed = 0;
+const reasons = [];
 async function make(i) {
   for (const [name, fn] of available) {
-    try { const f = await fn(i); console.log(`OUTPUT ${f}  (${name})`); return; } catch (e) { console.error(`  ${name}: ${e.message}`); }
+    try { const f = await fn(i); console.log(`OUTPUT ${f}  (${name})`); return; } catch (e) { console.error(`  ${name}: ${e.message}`); if (!reasons.includes(`${name}: ${e.message}`)) reasons.push(`${name}: ${e.message}`); }
   }
   failed++;
 }
 // a few at a time (ChatGPT ~40 s per picture)
 const par = available[0][2];
 for (let i = 0; i < n; i += par) await Promise.all(Array.from({ length: Math.min(par, n - i) }, (_, j) => make(i + j)));
-if (failed) { console.error(`${failed} image(s) failed.`); process.exit(failed === n ? 1 : 0); }
+if (failed) {
+  console.error(`IMAGE_FAILED ${failed} of ${n}: ${reasons.join(' | ')}`);
+  console.error('Tell the user this reason in one plain sentence and what fixes it. Do NOT replace the picture with colour grading, a stock/free model or a watermarked one.');
+  process.exit(failed === n ? 1 : 0);
+}
