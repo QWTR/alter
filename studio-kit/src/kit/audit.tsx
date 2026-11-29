@@ -128,6 +128,10 @@ function check(scene: THREE.Scene, t: number) {
       if (soft(a, b) || soft(b, a)) continue; // sitting on a chair, lying in bed
       const rides = (x: Thing, y: Thing) => (x.tag.kind === 'person' || x.tag.kind === 'animal') && y.tag.kind === 'vehicle' && inside(x.box.c, y.box);
       if (rides(a, b) || rides(b, a)) continue; // a driver or passenger
+      // standing on something (stairs, a stage, a box): the feet are above the ground, its box reaches past them
+      const onTop = (x: Thing, y: Thing) => (x.tag.kind === 'person' || x.tag.kind === 'animal') && !y.tag.moving &&
+        (y.tag.kind === 'prop' || y.tag.kind === 'model') && x.box.c.y - x.box.h[1] > 0.1;
+      if (onTop(a, b) || onTop(b, a)) continue;
       const dp = depth(a.box, b.box);
       if (dp > TOUCH) report(`t|${a.tag.label}|${b.tag.label}`,
         `COLLISION at ${at}: ${a.tag.label} at ${where(a.box)} and ${b.tag.label} at ${where(b.box)} go ${dp.toFixed(2)} m into each other. Give them space (people ≈ 0.6 m apart), or change a path or its timing.`);
