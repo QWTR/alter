@@ -8,10 +8,11 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, invalidate, setCached, uploadFile, useData, type Attachment, type Brand, type MediaItem, type StudioInfo, type Project } from '../api';
 import { ProgressBar } from '../components/Media';
-import { Field, Modal, ModalHead, PageHead, Segmented, softSpring, spring, stagger, Switch, toast } from '../components/ui';
+import { Field, Modal, ModalHead, Segmented, softSpring, spring, stagger, Switch, toast } from '../components/ui';
 import { useT, type Key } from '../i18n';
 import { navigate, useRoute } from '../router';
 import { InstagramPane, SeoPane, VoicePane } from './StudioPanes';
+import ext from '@ext';
 import { Tabs } from '../components/ui';
 import { setPendingMessage } from './Chat';
 
@@ -87,13 +88,14 @@ function usePreviewFont(name?: string, file?: string): string | undefined {
 }
 const FORMAT_LABEL: Record<Fmt, string> = { reel: '9:16', square: '1:1', post: '4:5', wide: '16:9', thumb: '16:9 · 1280' };
 
-type StudioTab = 'reels' | 'graphics' | 'voice' | 'instagram' | 'seo';
-const STUDIO_TABS: StudioTab[] = ['reels', 'graphics', 'voice', 'instagram', 'seo'];
+type StudioTab = string;
+const extTab = ext.studioTab;
+const STUDIO_TABS: StudioTab[] = ['reels', 'graphics', 'voice', 'instagram', 'seo'].map((x) => (extTab && x === extTab.replaces ? extTab.id : x));
 
 export function StudioView() {
   const t = useT();
   const route = useRoute();
-  const q = route.query.get('tab') as StudioTab | null;
+  const q = (extTab && route.query.get('tab') === extTab.replaces ? extTab.id : route.query.get('tab')) as StudioTab | null;
   const tab: StudioTab = q && STUDIO_TABS.includes(q) ? q : 'reels';
   const setTab = (v: StudioTab) => navigate(v === 'reels' ? '/studio' : `/studio?tab=${v}`);
   const { data } = useData<StudioInfo>('/api/studio', 4000);
@@ -133,11 +135,12 @@ export function StudioView() {
 
       <nav className="studio-tabs"><Tabs value={tab} onChange={setTab} tabs={[
         { value: 'reels', label: t('st.tab.reels'), icon: Film }, { value: 'graphics', label: t('st.tab.graphics'), icon: Paintbrush },
-        { value: 'voice', label: t('st.tab.voice'), icon: Mic }, { value: 'instagram', label: t('st.tab.instagram'), icon: Camera }, { value: 'seo', label: t('st.tab.seo'), icon: SearchCheck },
+        { value: 'voice', label: t('st.tab.voice'), icon: Mic }, extTab && extTab.replaces === 'instagram' ? { value: extTab.id, label: extTab.label(), icon: extTab.icon } : { value: 'instagram', label: t('st.tab.instagram'), icon: Camera }, { value: 'seo', label: t('st.tab.seo'), icon: SearchCheck },
       ]} /></nav>
 
       {tab === 'voice' && <VoicePane renders={data?.renders ?? []} />}
       {tab === 'instagram' && <InstagramPane />}
+      {extTab && tab === extTab.id && <extTab.Pane />}
       {tab === 'seo' && <SeoPane />}
       {(tab === 'reels' || tab === 'graphics') && <>
       <h3 className="studio-h">{t(tab === 'reels' ? 'st.makeReels' : 'st.makeGraphics')}</h3>
@@ -480,6 +483,11 @@ function BrandCard({ brand }: { brand: Brand }) {
             </select>
           </Field>
         </div>
+        <Field label={t('studio.look3d')}>
+          <select className="select" value={b.look3d ?? ''} onChange={(e) => setB({ ...b, look3d: e.target.value })}>
+            {(['', 'standard', 'detailed', 'clay', 'toon', 'simple', 'pixel', 'noir'] as const).map((v) => <option key={v} value={v}>{t(`studio.look3d.${v || 'auto'}` as Key)}</option>)}
+          </select>
+        </Field>
         <Field label={t('studio.audience')}>
           <input className="input" placeholder={t('studio.audiencePh')} value={b.audience ?? ''} onChange={(e) => setB({ ...b, audience: e.target.value })} />
         </Field>

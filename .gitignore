@@ -17,3 +17,10 @@ deploy/
 apps/mobile/android/app/src/main/assets/public/
 apps/mobile/android/app/src/main/assets/capacitor.config.json
 apps/mobile/android/app/src/main/assets/capacitor.plugins.json
+# private extensions: never published (built in only by private/build.mjs)
+/private/
+packages/core/src/private/
+apps/web/src/private/
+studio-kit/private/
+release-customer/
+customer-build.json

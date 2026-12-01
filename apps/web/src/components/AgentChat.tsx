@@ -2,7 +2,7 @@
 // live while it works — and a box to give it the next job. Opened by clicking an agent on a team board,
 // in a workspace's Agents tab or on the Agents page. Workspace members use the /api/ws endpoints.
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUp, ChevronDown, Crown, FileText, Loader2, MessageCircle, Paperclip, Pencil, Square, Trash2, User, X } from 'lucide-react';
+import { ArrowUp, AtSign, Maximize2, ChevronDown, Crown, FileText, Loader2, Paperclip, Pencil, Square, Trash2, User, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, guest, invalidate, uploadFile, useData, type Agent, type Attachment, type Avatar, type Run, type Skill } from '../api';
 import { formatTime, useT, type Key } from '../i18n';
@@ -61,7 +61,8 @@ function Long({ text, limit = 700 }: { text: string; limit?: number }) {
 }
 
 /** embedded: inside the agent drawer of the Agents page (it has its own header, buttons and editor). */
-export function AgentChat({ id, ws, name, avatar, onClose, embedded }: AgentChatOpen & { onClose: () => void; embedded?: boolean }) {
+/** historyOnly: just the work log (the full-screen agent chat shows it above its own conversation). */
+export function AgentChat({ id, ws, name, avatar, onClose, embedded, historyOnly }: AgentChatOpen & { onClose: () => void; embedded?: boolean; historyOnly?: boolean }) {
   const t = useT();
   const wsMode = ws !== undefined || !!guest;
   const q = ws ?? '';
@@ -88,7 +89,7 @@ export function AgentChat({ id, ws, name, avatar, onClose, embedded }: AgentChat
   const working = !!a?.running || list.some((r) => r.status === 'running');
   const shown = a?.name ?? name ?? '…';
 
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [list.length, list[list.length - 1]?.output?.length, working]);
+  useEffect(() => { if (!historyOnly) end.current?.scrollIntoView({ block: 'end' }); }, [list.length, list[list.length - 1]?.output?.length, working]);
 
   const refresh = () => invalidate(runsUrl, listUrl);
   const send = async () => {
@@ -134,14 +135,15 @@ export function AgentChat({ id, ws, name, avatar, onClose, embedded }: AgentChat
   };
 
   return (
-    <div className={`ac${embedded ? ' ac-embedded' : ''}`}>
+    <div className={`ac${embedded ? ' ac-embedded' : ''}${historyOnly ? ' ac-history' : ''}`}>
       {!embedded && <div className="ac-head">
         <Orb avatar={a?.avatar ?? avatar ?? { palette: 'violet', icon: 'bot' }} size={48} running={working} />
         <div className="grow" style={{ minWidth: 0 }}>
           <h2 className="row" style={{ margin: '2px 0', fontSize: 19, gap: 6 }}>{a?.team?.lead && <Crown size={15} style={{ color: 'var(--warn)' }} />}<span className="truncate">{shown}</span></h2>
           <div className="small muted truncate">{a?.team ? `@${a.team.name} · ` : ''}{a?.description}</div>
         </div>
-        {!wsMode && <button className="btn ghost icon" title={t('agents.talk')} onClick={() => { onClose(); navigate(`/agents/${id}`); }}><MessageCircle size={17} /></button>}
+        {!wsMode && <button className="btn ghost icon" title={t('agents.full')} onClick={() => { onClose(); navigate(`/agents/${id}`); }}><Maximize2 size={17} /></button>}
+        {!wsMode && <button className="btn ghost icon" title={t('agents.mention')} onClick={() => { onClose(); navigate(`/chat/new?mention=${encodeURIComponent(shown)}`); }}><AtSign size={17} /></button>}
         <button className="btn ghost icon danger" title={t('common.delete')} onClick={remove}><Trash2 size={17} /></button>
       </div>}
 
@@ -209,7 +211,7 @@ export function AgentChat({ id, ws, name, avatar, onClose, embedded }: AgentChat
       </div>
       {big && <div className="lightbox" onClick={() => setBig(null)}><img src={big.url} alt={big.name} /><span className="lightbox-name">{big.name}</span></div>}
 
-      {(files.length > 0 || adding > 0) && (
+      {!historyOnly && (files.length > 0 || adding > 0) && (
         <div className="ac-files">
           {files.map((f) => (
             <span key={f.id} className={`ac-file${f.type.startsWith('image/') ? ' img' : ''}`} title={f.name}>
@@ -220,7 +222,7 @@ export function AgentChat({ id, ws, name, avatar, onClose, embedded }: AgentChat
           {adding > 0 && <span className="ac-file"><Loader2 className="spin" size={14} /></span>}
         </div>
       )}
-      <div className="ac-compose" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add([...e.dataTransfer.files]); }}>
+      {!historyOnly && <div className="ac-compose" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add([...e.dataTransfer.files]); }}>
         <input ref={pick} type="file" multiple hidden onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ''; }} />
         <button className="btn ghost icon" type="button" onClick={() => pick.current?.click()} title={t('ac.attach')} disabled={working}><Paperclip size={17} /></button>
         <textarea
@@ -232,7 +234,7 @@ export function AgentChat({ id, ws, name, avatar, onClose, embedded }: AgentChat
         {working
           ? <button className="btn danger-soft" onClick={stop} title={t('agents.stop')}><Square size={12} fill="currentColor" />{t('agents.stop')}</button>
           : <button className="btn primary icon" onClick={send} disabled={(!text.trim() && !files.length) || busy || adding > 0} title={t('common.send' as Key)}>{busy ? <Loader2 className="spin" size={16} /> : <ArrowUp size={17} />}</button>}
-      </div>
+      </div>}
     </div>
   );
 }

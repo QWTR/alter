@@ -1,6 +1,6 @@
 {
   "name": "@alter/desktop",
-  "version": "0.21.10",
+  "version": "0.22.0",
   "description": "ALTTER desktop app (Electron): runs the ALTTER core in the background and shows the app in a window + tray.",
   "license": "AGPL-3.0-only",
   "author": "ALTTER contributors",
@@ -49,6 +49,7 @@
           "**/*",
           "!node_modules/**",
           "!public/ext/**",
+          "!private/**",
           "!.progress/**"
         ]
       },

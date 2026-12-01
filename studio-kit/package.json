@@ -12,6 +12,7 @@
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "remotion": "4.0.526",
-    "three": "0.170.0"
+    "three": "0.170.0",
+    "playwright-core": "1.55.0"
   }
 }

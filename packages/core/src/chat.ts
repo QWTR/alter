@@ -66,6 +66,9 @@ export interface Conversation {
   id: string;
   title: string;
   provider: string | null;
+  /** The model + effort picked in this chat ('' = the AI's own default, null = never picked). */
+  model?: string | null;
+  effort?: string | null;
   project_id: string | null;
   access: Access;
   agent_id: string | null;
@@ -119,15 +122,17 @@ export function deleteConversation(id: string): boolean {
   return ok;
 }
 
-export function updateConversation(id: string, patch: { title?: string; access?: Access; provider?: string | null; projectId?: string | null }) {
+export function updateConversation(id: string, patch: { title?: string; access?: Access; provider?: string | null; projectId?: string | null; model?: string | null; effort?: string | null }) {
   const c = getConversation(id);
   if (!c) return undefined;
   run(
-    'UPDATE conversations SET title = ?, access = ?, provider = ?, project_id = ? WHERE id = ?',
+    'UPDATE conversations SET title = ?, access = ?, provider = ?, project_id = ?, model = ?, effort = ? WHERE id = ?',
     patch.title?.trim() || c.title,
     patch.access && ACCESS_LEVELS.includes(patch.access) ? patch.access : c.access,
     patch.provider === undefined ? c.provider : patch.provider,
     patch.projectId === undefined ? c.project_id : patch.projectId,
+    typeof patch.model === 'string' ? patch.model.slice(0, 80) : patch.model === null ? null : c.model ?? null,
+    typeof patch.effort === 'string' ? patch.effort.slice(0, 20) : patch.effort === null ? null : c.effort ?? null,
     id,
   );
   emit('conversation.updated', { id });
@@ -219,6 +224,13 @@ export async function chat(req: ChatRequest): Promise<{ conversationId: string; 
 
   const project = getProject(conv.project_id);
   const autoSwitch = loadConfig().onLimit === 'switch';
+  if (!req.author && !req.parentId && !conv.agent_id) {
+    const want = req.provider && req.provider !== 'default' ? req.provider : undefined;
+    if ((want && want !== conv.provider) || (req.model !== undefined && req.model !== conv.model) || (req.effort !== undefined && req.effort !== conv.effort)) {
+      run('UPDATE conversations SET provider = ?, model = ?, effort = ? WHERE id = ?', want ?? conv.provider, req.model ?? conv.model ?? null, req.effort ?? conv.effort ?? null, conv.id);
+      conv = getConversation(conv.id)!;
+    }
+  }
   let provider = await resolveProvider(req.provider ?? conv.provider ?? 'default', { avoidLimited: autoSwitch });
   req.onMeta?.({ conversationId: conv.id, provider: provider.id, projectId: conv.project_id });
 
@@ -282,7 +294,7 @@ export async function chat(req: ChatRequest): Promise<{ conversationId: string; 
     approved ? PLAN_APPROVED_GUIDE : '',
     wantsTravel(message) && !creative ? TRAVEL_GUIDE : '',
     conv.access !== 'chat' && wantsWebEngine(message, history) && !creative ? WEB_ENGINE : '',
-    creative ? (studioReady ? creativeEngine() : conv.access === 'full' ? '' : CREATIVE_NEEDS_FULL) : '',
+    creative ? (studioReady ? creativeEngine(storyReel && !styles && !chaosEdit && !files.length) : conv.access === 'full' ? '' : CREATIVE_NEEDS_FULL) : '',
     storyReel ? storyReelGuide() : '',
     chaosEdit ? chaosEditGuide() : '',
     styles && studioReady ? styleGuide() : '',

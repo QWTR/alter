@@ -1,6 +1,6 @@
 // Type: kinetic text, titles, counters, captions, chips, lower thirds.
 import React from 'react';
-import { ease, font, mix, ramp, useFormat, useTheme, useTime } from './stage';
+import { ease, font, mix, outline, ramp, useFormat, useTheme, useTime } from './stage';
 
 export type Place = 'center' | 'top' | 'bottom' | 'left' | 'right' | 'top-left' | 'bottom-left' | 'none';
 export type TextAnim = 'rise' | 'pop' | 'blur' | 'fade' | 'type' | 'slide' | 'none';
@@ -45,12 +45,14 @@ export interface TextProps {
   width?: number;
   style?: React.CSSProperties;
   upper?: boolean;
+  /** an edge around the letters so they read on any picture (default true) */
+  outline?: boolean;
 }
 
 const clean = (w: string) => w.replace(/[.,!?:;"“”„()]/g, '').toLowerCase();
 
 /** Kinetic text: words rise from a mask, pop, unblur, type on or slide in. */
-export const Text: React.FC<TextProps> = ({ children, text, at = 0, out, size = 96, weight, color, hl = [], marker, anim = 'rise', stagger = 0.07, place = 'center', face = 'display', width, style, upper }) => {
+export const Text: React.FC<TextProps> = ({ children, text, at = 0, out, size = 96, weight, color, hl = [], marker, anim = 'rise', stagger = 0.07, place = 'center', face = 'display', width, style, upper, outline: edge = true }) => {
   const t = useTime();
   const th = useTheme();
   const { u, portrait } = useFormat();
@@ -69,6 +71,7 @@ export const Text: React.FC<TextProps> = ({ children, text, at = 0, out, size = 
     lineHeight: face === 'display' ? 1.02 : 1.3,
     letterSpacing: face === 'display' ? '-0.035em' : '-0.01em',
     color: color ?? th.ink,
+    ...(edge ? outline(color ?? th.ink, fs) : {}),
     maxWidth: width ? u(width) : undefined,
     textTransform: isUpper ? 'uppercase' : undefined,
     opacity: 1 - leave,
@@ -151,7 +154,7 @@ export const Counter: React.FC<{ to: number; from?: number; at?: number; dur?: n
   const pop = ramp(t, at, at + 0.5, ease.back);
   return (
     <div style={{ ...placeStyle(place, u, portrait), gap: u(10) }}>
-      <div style={{ fontFamily: font(th.display), fontSize: u(size), fontWeight: 800, letterSpacing: '-0.05em', lineHeight: 1, fontVariantNumeric: 'tabular-nums', color: color ?? th.ink, transform: `scale(${mix(0.7, 1, pop)})`, opacity: ramp(t, at, at + 0.2), textShadow: th.glow ? `0 0 ${u(60)}px ${th.accent}55` : undefined }}>
+      <div style={{ fontFamily: font(th.display), fontSize: u(size), fontWeight: 800, letterSpacing: '-0.05em', lineHeight: 1, fontVariantNumeric: 'tabular-nums', color: color ?? th.ink, ...outline(color ?? th.ink, u(size), 0.7), transform: `scale(${mix(0.7, 1, pop)})`, opacity: ramp(t, at, at + 0.2), textShadow: th.glow ? `0 0 ${u(60)}px ${th.accent}55` : undefined }}>
         {prefix}{txt}<span style={{ color: th.accent }}>{suffix}</span>
       </div>
       {label && <div style={{ fontSize: u(size * 0.17), color: th.muted, fontWeight: 500, opacity: ramp(t, at + 0.3, at + 0.8) }}>{label}</div>}
@@ -181,7 +184,7 @@ export const Captions: React.FC<{ text?: string; words?: Word[]; at?: number; du
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: '0.34em', rowGap: '0.08em', fontFamily: font(th.display), fontWeight: 900, fontSize: u(size), lineHeight: 1.1, letterSpacing: '-0.02em', textTransform: upper ? 'uppercase' : 'none', transform: `scale(${mix(0.85, 1, p)})`, padding: box ? `${u(14)}px ${u(26)}px` : 0, borderRadius: u(22), background: box ? 'rgba(0,0,0,.55)' : undefined, WebkitTextStroke: box ? undefined : `${u(7)}px rgba(0,0,0,.85)`, paintOrder: 'stroke fill' }}>
         {group.map((w, i) => {
           const on = per > 1 && g + i === idx;
-          return <span key={i} style={{ color: on ? th.accent : '#fff', transform: on ? 'scale(1.08)' : undefined, display: 'inline-block' }}>{w.text}</span>;
+          return <span key={i} style={{ color: on ? th.accent : '#fff', transform: on ? 'scale(1.08)' : undefined, display: 'inline-block', ...(box ? {} : outline('#ffffff', u(size))) }}>{w.text}</span>;
         })}
       </div>
     </div>

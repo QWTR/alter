@@ -353,6 +353,11 @@ type TeamHook = (agent: Agent, signal: AbortSignal) => { mcp: { name: string; ur
 let teamHook: TeamHook | null = null;
 export const setTeamHook = (h: TeamHook) => { teamHook = h; };
 
+/** More tools for some agents (extra MCP servers + a guide): set by the module that owns them. */
+type RunHook = (agent: Agent, signal: AbortSignal) => { mcp?: { name: string; url: string }; guide?: string; close?: () => void } | null;
+const runHooks: RunHook[] = [];
+export const addRunHook = (h: RunHook) => { runHooks.push(h); };
+
 /** The model an agent runs on when none is chosen: the mid model, so a team of agents doesn't burn the plan limit. */
 export const agentModel = (providerId: string): string | undefined => (providerId === 'claude' ? 'sonnet' : undefined);
 
@@ -374,6 +379,7 @@ export async function runAgent(id: string, trigger: 'manual' | 'schedule' | 'mon
   const steps: string[] = [];
   // an agent on a team gets the team tool: it can ask / hand work to its teammates and get their answers
   const team = !mcp && teamHook ? teamHook(agent, ctrl.signal) : null;
+  const extras = runHooks.map((h) => { try { return h(agent, ctrl.signal); } catch { return null; } }).filter((x): x is NonNullable<ReturnType<RunHook>> => !!x);
 
   try {
     const provider = await resolveProvider(agent.provider, { avoidLimited: true });
@@ -401,7 +407,7 @@ export async function runAgent(id: string, trigger: 'manual' | 'schedule' | 'mon
       asTask: true,
       project,
       instructions: `You are "${agent.name}", an agent inside ALTTER. ${agent.description}${task ? `\nYour role: ${agent.instructions}` : ''}\n${accessNote}${skills ? `\n\n${skills}` : ''}`,
-      extra: [context, team?.guide ?? '', SHOW_GUIDE, calendar, pluginsGuide(), RICH_GUIDE, previous ? `## Your previous runs (build on them, don't repeat them)\n${previous}` : ''].filter(Boolean).join('\n\n'),
+      extra: [context, team?.guide ?? '', ...extras.map((x) => x.guide ?? ''), SHOW_GUIDE, calendar, pluginsGuide(), RICH_GUIDE, previous ? `## Your previous runs (build on them, don't repeat them)\n${previous}` : ''].filter(Boolean).join('\n\n'),
       activityHours: 36,
     });
 
@@ -416,7 +422,7 @@ export async function runAgent(id: string, trigger: 'manual' | 'schedule' | 'mon
       cwd: project?.folder,
       fileDirs: [...(files.length ? [uploadsDir()] : []), ...projectDirs(project)],
       files: files.map((f) => f.file),
-      mcp: [...(mcp ?? []), ...(team ? [team.mcp] : []), ...pluginServers()],
+      mcp: [...(mcp ?? []), ...(team ? [team.mcp] : []), ...extras.flatMap((x) => (x.mcp ? [x.mcp] : [])), ...pluginServers()],
       timeoutMs: 0, // no time limit: long jobs (Unity, Blender) run to the end; Stop ends them
       signal: ctrl.signal,
       onActivity: (step) => {
@@ -439,6 +445,7 @@ export async function runAgent(id: string, trigger: 'manual' | 'schedule' | 'mon
     if (!ctrl.signal.aborted && (trigger === 'monitor' || agent.notify)) postAlert(agent, { kind: 'error', message: msg }).catch(() => {});
   } finally {
     team?.close();
+    for (const x of extras) x.close?.();
     running.delete(id);
     aborts.delete(id);
     setAgentStatus(id, 'idle', task ? task.replace(/\s+/g, ' ') : '');

@@ -177,6 +177,7 @@ export const Person: React.FC<PersonProps> = (props) => {
   const tag = useKitTag('person', props, `the person in the ${shirt} shirt`, {
     body: pose === 'lie' ? undefined : [0.52 * allK * build, (pose === 'sit' ? 1.6 : 2.15) * allK * height, 0.36 * allK],
     soft: pose === 'sit' || pose === 'lie',
+    air: !!jump,
   });
   // a throw: the arm winds up, the thing leaves the hand at throwAt and flies to throwTo
   let throwAt = props.throwAt;

@@ -111,6 +111,15 @@ const Quadruped: React.FC<AnimalProps & { q: Quad; kind: string }> = (props) => 
           {q.neck && <P size={[bw * 0.52, q.neck, bw * 0.6]} pos={[0, bh * 0.3 + q.neck * 0.3, bl / 2 - 0.1 + q.headFwd * 0.4]} rot={[35, 0, 0]} radius={bw * 0.2} color={c} />}
           {q.extra === 'mane' && <P size={[0.1, (q.neck ?? 0.5) * 1.05, 0.26]} pos={[0, bh * 0.42 + (q.neck ?? 0.5) * 0.36, bl / 2 - 0.26 + q.headFwd * 0.3]} rot={[35, 0, 0]} radius={0.04} color={shade(c, 0.5)} />}
         </group>
+        {/* a short neck for animals that have none of their own, so the head never floats in front of the body */}
+        {!q.neck && !sleep && (() => {
+          const back = sit ? bl * 0.2 : 0;
+          const y0 = by + bh * 0.12 - (sit ? bl * 0.02 : 0), z0 = bl / 2 - Math.min(bw, bh) * 0.34 - back * 1.1;
+          const y1 = hy - hh * 0.12, z1 = hz - hl * 0.3 - back;
+          const dy = y1 - y0, dz = z1 - z0;
+          const thick = Math.min(hw, bw) * 0.66;
+          return <P size={[thick, Math.hypot(dy, dz) + thick * 0.5, Math.min(hh, bh) * 0.7]} radius={thick * 0.3} pos={[0, (y0 + y1) / 2, (z0 + z1) / 2]} rot={[(Math.atan2(dz, dy) * 180) / Math.PI, 0, 0]} color={c} />;
+        })()}
         {/* head */}
         <group position={[0, hy - (sit ? 0 : 0), hz - (sit ? bl * 0.2 : 0)]} rotation={[headBob, happy ? Math.sin(t * 4) * 0.12 : 0, 0]}>
           {q.extra === 'lionmane' && <P shape="ball" size={[hw * 1.75, hh * 1.8, hl * 0.9]} pos={[0, 0, -hl * 0.18]} color="#8a4f1c" />}
@@ -225,7 +234,7 @@ const AnimalImpl: React.FC<AnimalProps> = (props) => {
   if ((BIPEDS as readonly string[]).includes(kind)) return <Biped {...props} kind={kind as (typeof BIPEDS)[number]} />;
   return <Quadruped {...props} kind={kind} q={QUADS[kind]} />;
 };
-export const Animal = tagged('animal', (p: AnimalProps) => `the ${p.kind ?? 'dog'}`, AnimalImpl);
+export const Animal = tagged('animal', (p: AnimalProps) => `the ${p.kind ?? 'dog'}`, AnimalImpl, (p: AnimalProps) => ({ air: !!p.jump || p.kind === 'fish' || p.kind === 'owl' }));
 
 /** A pigeon-like bird. Flaps when `fly` or when moving along a `path` (give `pos[1]` for height). Any `color` (a crow: "#1d1d1f", a parrot: "#2fae5a"). */
 export const Bird: React.FC<Placed & { color?: string; fly?: boolean }> = (props) => {

@@ -34,7 +34,8 @@ export const usePref = (pid: string | undefined) =>
   useSyncExternalStore((cb) => (subs.add(cb), () => subs.delete(cb)), () => (pid ? getPref(pid) : EMPTY));
 const EMPTY: Pref = { model: '', effort: '' };
 
-export function ProviderPicker({ value, onChange, up = true }: { value: string; onChange: (id: string) => void; up?: boolean }) {
+export type ChatPref = Pref;
+export function ProviderPicker({ value, onChange, up = true, pref: own, onPref }: { value: string; onChange: (id: string) => void; up?: boolean; /** this chat's own model + effort (else the device's) */ pref?: Pref; onPref?: (p: Pref) => void }) {
   const t = useT();
   const { data: providers } = useData<ProviderStatus[]>('/api/providers', 10_000);
   const { data: usage } = useData<UsageSummary>('/api/usage', 15_000);
@@ -56,7 +57,9 @@ export function ProviderPicker({ value, onChange, up = true }: { value: string; 
   const def = providers?.find((p) => p.isDefault);
   const current = value === 'default' ? def : providers?.find((p) => p.id === value);
   const list = (providers ?? []).filter((p) => p.id !== 'demo');
-  const pref = usePref(current?.id);
+  const devicePref = usePref(current?.id);
+  const pref = own ?? devicePref;
+  const tune = (patch: Partial<Pref>) => { if (!current) return; if (onPref) onPref({ ...pref, ...patch }); else setPref(current.id, patch); };
   const modelLabel = current?.models.find((m) => m.id === pref.model)?.label;
   const limit = (id?: string) => usage?.limits.find((l) => l.provider === id);
   const dot = (p?: ProviderStatus) => (!p ? 'warn' : limit(p.id) ? 'danger' : p.connected ? 'ok' : p.installed ? 'warn' : '');
@@ -135,7 +138,7 @@ export function ProviderPicker({ value, onChange, up = true }: { value: string; 
                     <div className="picker-head">{t('picker.model')} · {current.name}</div>
                     <div className="tune-row">
                       {[{ id: '', label: t('picker.defaultModel') }, ...current.models].map((m) => (
-                        <button type="button" key={m.id} className={pref.model === m.id ? 'active' : ''} onClick={() => setPref(current.id, { model: m.id })}>{m.label}</button>
+                        <button type="button" key={m.id} className={pref.model === m.id ? 'active' : ''} onClick={() => tune({ model: m.id })}>{m.label}</button>
                       ))}
                     </div>
                   </>
@@ -145,7 +148,7 @@ export function ProviderPicker({ value, onChange, up = true }: { value: string; 
                     <div className="picker-head">{t('picker.effort')}</div>
                     <div className="tune-row">
                       {['', ...current.efforts].map((e) => (
-                        <button type="button" key={e} className={pref.effort === e ? 'active' : ''} onClick={() => setPref(current.id, { effort: e })}>{e ? t(`effort.${e}` as Key) : t('picker.defaultModel')}</button>
+                        <button type="button" key={e} className={pref.effort === e ? 'active' : ''} onClick={() => tune({ effort: e })}>{e ? t(`effort.${e}` as Key) : t('picker.defaultModel')}</button>
                       ))}
                     </div>
                   </>

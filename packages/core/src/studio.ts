@@ -15,7 +15,7 @@ import { activeEngine } from './voiceover.ts';
 export const studioDir = () => join(HOME, 'studio');
 const kitDir = () => process.env.ALTER_STUDIO_KIT_DIR ?? resolve(import.meta.dirname, '../../../studio-kit');
 
-export interface Brand { accent?: string; accent2?: string; display?: string; body?: string; logo?: string; theme?: string; name?: string; fontFile?: string; imageKey?: string; reelUse?: string; swear?: string; audience?: string }
+export interface Brand { accent?: string; accent2?: string; display?: string; body?: string; logo?: string; theme?: string; name?: string; fontFile?: string; imageKey?: string; reelUse?: string; swear?: string; audience?: string; look3d?: string }
 
 export const getBrand = (): Brand => ((loadConfig() as any).brand ?? {}) as Brand;
 /** What the UI sees: the image key only as set / not set. */
@@ -31,7 +31,7 @@ export function shareImageKey() {
 }
 export function setBrand(b: Brand): Brand {
   const clean: Brand = {};
-  for (const k of ['accent', 'accent2', 'display', 'body', 'logo', 'theme', 'name', 'fontFile', 'imageKey', 'reelUse', 'swear', 'audience'] as const) if (typeof b[k] === 'string' && b[k]!.trim()) clean[k] = b[k]!.trim().slice(0, 300);
+  for (const k of ['accent', 'accent2', 'display', 'body', 'logo', 'theme', 'name', 'fontFile', 'imageKey', 'reelUse', 'swear', 'audience', 'look3d'] as const) if (typeof b[k] === 'string' && b[k]!.trim()) clean[k] = b[k]!.trim().slice(0, 300);
   if (b.imageKey === '') delete clean.imageKey;
   else if (!clean.imageKey && getBrand().imageKey) clean.imageKey = getBrand().imageKey; // the UI never gets the key back
   (loadConfig() as any).brand = clean;
@@ -163,7 +163,8 @@ export function wantsCreative(message: string, history: { content: string }[] = 
   return history.slice(-4).some((m) => /alter-kit|render\.mjs|\brenders[\\/]/.test(m.content));
 }
 
-export function creativeEngine(): string {
+/** `lean`: a 3D story reel needs the kit and the renderer, not the pages about editing footage, AI pictures and style sheets (fewer tokens every turn). */
+export function creativeEngine(lean = false): string {
   const dir = studioDir().replace(/\\/g, '/');
   const b = { ...getBrand() };
   // a logo uploaded in Studio is kept as its /files/ URL: give the AI the file on disk
@@ -177,7 +178,7 @@ export function creativeEngine(): string {
   const brand = Object.keys(b).length
     ? `\nBrand (use unless the user says otherwise): ${[b.name && `name ${b.name}`, b.theme && `theme "${b.theme}"`, b.accent && `accent ${b.accent}`, b.accent2 && `accent2 ${b.accent2}`, b.display && `display font ${b.display}`, b.body && `body font ${b.body}`, b.logo && `logo file ${b.logo}`].filter(Boolean).join(', ')} → meta.brand = { accent, accent2, display, body }.`
     : '';
-  return `## ALTTER Studio (videos, motion graphics, 3D, edits, graphics)
+  const full = `## ALTTER Studio (videos, motion graphics, 3D, edits, graphics)
 A ready kit is installed: Remotion + three.js + ffmpeg. Never create a new Remotion project, never npm install, never write long custom animation code — compose the kit's components. Keep files short.
 Other chats may be working in this same folder right now: give this job its own short unique name (the topic + 3 random letters) and use it for every file (videos/<name>.tsx, assets/<name>/…, renders). Never open, reuse, render or show a video file, frame or asset that you did not create in THIS chat, even if it sits in the folder.
 1. Write \`videos/<name>.tsx\` in the working folder:
@@ -199,7 +200,8 @@ Components:
 - Title {kicker, title, sub, hl, at, out, place, size=120} · List {items, numbered, at} · Counter {to, from, prefix, suffix, decimals, label, at, dur} · Chip {label, value, icon (emoji), x, y | place, accent, at, out} · LowerThird {name, role, at, out} · Captions {text + dur | words [{text,start,end}], at, per=3, size, box}
 - Photo {src, move: in|out|left|right|none, dur, fit, focus ("50% 30%"), zoom, look, dim, x,y,w,h,radius} · Clip {src, from (sec in source), rate (0.5 slow-mo, 2 fast), muted=true, volume, fit, focus, look, dim, x,y,w,h,radius} · look = warm|cool|film|bw|noir|vivid|fade|teal-orange or {brightness, contrast, saturate, warmth -1..1, hue, blur, vignette} · Device {type: phone|browser|laptop, url, at, scale, tilt} wrapping a Photo/Clip · Logo {src | text, sub, at, size}
 - Scene3D {preset: orbs|card|cube|rings|blob|tunnel, image (card/cube), color, speed, scale, at} (abstract 3D only)
-- WORLD (a real animated 3D world; read "${dir}/MODELS.md" for every model and prop before using it) World {sky, cam | follow, shake, tint} > Scenery {kind} (25 ready places: kitchen, office, park, beach…), Person, Crowd, Animal, Item (120 objects), furniture, buildings, nature; vehicles only when the topic needs one · anything missing: build it from Model + Part · overlays Tag, Badge, Say, Gauge, Notify, Shout, Stamp, Emoji, Arrow, Rating, Timer
+- WORLD (a real animated 3D world; read "${dir}/MODELS.md" for every model and prop before using it) World {sky, shot {on, width, from, up} (the easy camera) | cam | follow, look, shake, tint} > Scenery {kind} (25 ready places: kitchen, office, park, beach…), Person, Crowd, Animal, Item (120 objects), furniture, buildings, nature; vehicles only when the topic needs one · motion graphics in 3D: Panel (a floating screen: stat | list | chips | window | call | chat | code), Text3D, Mascot, Podium, Light · anything missing: build it from Model + Part · overlays Tag, Badge, Say, Gauge, Notify, Shout, Stamp, Emoji, Arrow, Rating, Timer
+  3D LOOK (meta.look — one word redraws every World): standard | detailed (film light, glow) | clay (soft toy world) | toon (cartoon with ink outlines) | simple (flat, silly) | pixel | noir.${LOOK3D()} After writing or changing a World film ALWAYS run \`node "${dir}/render.mjs" videos/<name>.tsx --check\`: it prints every scene bug as a WARN line (things inside each other, in the air, impossible paths, a camera behind a wall) and SHEET <image> = the whole film in ONE picture. Fix every WARN, repeat until "CHECK OK", open the sheet once, then render.
 - Bars {data [{label,value}], suffix, at} · Ring {value 0..1, label, at}
 - STYLES (see STYLE ENGINE): StyleGrid {items [{name, src}], title, sub, cols} (a still: numbered style cards) · StyleShowcase {items [{name, src (image or clip), from}], title, sub, per=2.2, outro=3.5, cta, handle} (the viral "N animation styles" reel; meta.seconds = showcaseLength(n, per, outro))
 - EDITS of the user's footage: Footage {src, keep [[from,to]], words, hits [{at, dur, src (an AI video clip), from, volume}], punch [times], captions} (all in source time) · Punch {at, to} · Shake {at, dur, amount}. Inserts are AI VIDEO clips (see CHAOS EDIT), never stills, emoji or synthetic sound effects.
@@ -212,6 +214,9 @@ Video editing: \`node "${dir}/ff.mjs" probe <file>\` (duration, size, fps) first
 Graphics & photos: a still (meta.still = true, format post|square|thumb|banner|story) rendered with --format png; photo fixes (light, colour, crop, resize, collage) = a still with Photo {look, focus, zoom, fit}, --format jpg. 
 AI images (photos, illustrations, backgrounds, 3D renders, product shots, logo ideas): \`node "${dir}/gen-image.mjs" "<what, in English, concrete>" --style photo|cinematic|product|food|portrait|isometric|neon|minimal|poster|background|logo|sticker or an animation style (clay|anime|pixel|flat|comic|3d|cartoon|lowpoly|storybook|bricks|watercolor|papercut|noir|real; add --from <img> --restyle to redraw a picture in it) --format post|square|reel|wide|thumb|banner [--n 2] --out assets/<name>.png\` (prints OUTPUT <path>). You (Claude) cannot draw; this script hands the picture to ChatGPT (the user's account, ~40 s each, up to 3 at once) or Gemini. Work like a good designer: make 2 strong variants first (--n 2), show them, then ask ONE short question at most — never a long questionnaire before the first picture. To change the user's own photo (a better angle, golden hour, people added) always use --from <their image> so the place stays the same. If it prints IMAGE_FAILED or NO_IMAGE_AI, tell the user the exact reason it printed (limit, not signed in, refused, no image tool, no connection) in one plain sentence plus the one step that fixes it, and stop. NEVER hand over a substitute instead: no colour-graded or filtered copy of the old photo, no local/free/watermarked model, no stock-looking picture, no upscaled crop sold as "new" (--free only when the user asks for it by name). Never guess the cause ("ChatGPT did not answer") — quote what the script printed. Never put text in the prompt. Then use it: as the deliverable itself, or as Photo/Bg in a kit graphic or video where you add the real text, logo and brand colours. Brand graphics set (post, story, banner, thumbnail) = one still per format with the same layout.
 Fonts: display/body take any Google Fonts family by name (e.g. "Montserrat", "Lobster", "Archivo Black") or a font file path (.ttf/.otf/.woff2) — the renderer loads it.${brand}`;
+  if (!lean) return full;
+  const SKIP = ['- STYLES (', '- EDITS of', 'Video editing:', 'Graphics & photos:', 'AI images (', '- Scene3D {', '- Bars {'];
+  return full.split('\n').filter((l) => !SKIP.some((p) => l.startsWith(p))).join('\n');
 }
 
 // ---------- connected AI services (Settings → Plugins: ElevenLabs, Higgsfield, fal) ----------
@@ -279,7 +284,16 @@ export default () => <StyleShowcase title="10 animation styles" sub="(which one 
 ${videoGuide()}`;
 }
 
-// ---------- reel preferences (Studio → Brand): what reels are for, swearing, audience ----------
+// ---------- reel preferences (Studio → Brand): what reels are for, swearing, audience, the 3D look ----------
+
+const LOOKS3D = ['standard', 'detailed', 'clay', 'toon', 'simple', 'pixel', 'noir'];
+/** The 3D look the user picked in Studio → Brand, or how to choose one. */
+function LOOK3D(): string {
+  const l = getBrand().look3d;
+  return l && LOOKS3D.includes(l)
+    ? ` The user's look (Studio → Brand): "${l}" — use meta.look = '${l}' unless this chat asks for another.`
+    : ' No look set by the user: if they named one in the chat ("kreskówka" = toon, "szczegółowe / filmowe" = detailed, "proste / głupie" = simple, "plastelina / klocki" = clay) use it; otherwise pick by the topic (tech / product = detailed or clay, comedy = toon, memes = simple) and say in one line which look you used and that the others exist.';
+}
 
 const USE: Record<string, string> = { ad: 'an ad for a product or business (end with the product + CTA)', fun: 'entertainment / memes for social media (no product unless named)', edu: 'education / explaining something (clear, still funny)', personal: 'personal / for friends (inside jokes are fine)' };
 const SWEAR: Record<string, string> = {
@@ -290,7 +304,7 @@ const SWEAR: Record<string, string> = {
 /** The user's defaults for reels, or what to ask before writing the script. */
 export function reelPrefs(mode: 'ask' | 'soft' = 'ask'): string {
   const b = getBrand();
-  const known = [b.reelUse && USE[b.reelUse] && `purpose: ${USE[b.reelUse]}`, b.swear && SWEAR[b.swear] && `language: ${SWEAR[b.swear]}`, b.audience && `audience / platform: ${b.audience}`].filter(Boolean);
+  const known = [b.look3d && LOOKS3D.includes(b.look3d) && `3D look: "${b.look3d}" → meta.look = '${b.look3d}'`, b.reelUse && USE[b.reelUse] && `purpose: ${USE[b.reelUse]}`, b.swear && SWEAR[b.swear] && `language: ${SWEAR[b.swear]}`, b.audience && `audience / platform: ${b.audience}`].filter(Boolean);
   const missing = [!(b.reelUse && USE[b.reelUse]) && 'what the reel is for (ad for which product / entertainment / education / personal)', !(b.swear && SWEAR[b.swear]) && 'whether it may swear (none / mild / full)', !b.audience && 'who it is for and where it goes (TikTok / Instagram / YouTube…)'].filter(Boolean);
   return `## REEL PREFERENCES (Studio → Brand)
 ${known.length ? 'Set by the user: ' + known.join(' · ') + '. Follow them unless this chat says otherwise.' : 'None set in Studio.'}
@@ -371,7 +385,7 @@ You run the whole method; the user only asks. Work like a film crew: writer → 
 
 ### STEP 1 — first answer: the script (no files yet)
 Write it in the user's language:
-a) One-line pitch: title · format 9:16 · length.
+a) One-line pitch: title · format 9:16 · length · the 3D look you will use (see REEL PREFERENCES; in the user's words, e.g. "kreskówka z konturami").
 b) "Voice-over" in a code block, one sentence per line, 8–14 lines. How to make it GOOD:
    - Line 1 is the hook: one concrete, impossible or very specific image ("Pani Halina od 40 lat karmi gołębie. Dziś gołębie przyniosły rachunek."). Never start with a greeting, a question to the viewer or "Did you know".
    - One main character with a name, an age or a job, and ONE clear want. The viewer must know who it is by line 2.
@@ -396,7 +410,7 @@ b) Read "${dir}/MODELS.md" (exact names and props — do not guess them). Then w
    Skeleton (replace everything with YOUR story — it only shows the shape, it is not the topic):
 \`\`\`tsx
 import { Timeline, Scene, World, Scenery, Person, Animal, Item, Model, Part, Tag, Say, Gauge, Captions, Music } from 'alter-kit';
-export const meta = { format: 'reel', seconds: 30, theme: 'midnight', grain: false };
+export const meta = { format: 'reel', seconds: 30, theme: 'midnight', look: 'standard' };
 const words = [/* from voice.mjs / voice-times */];
 const hero = { skin: '#f3cda8', shirt: '#e84393', pants: '#2c3e66', hair: '#5a3b22', hairStyle: 'ponytail' } as const;
 const Toaster = (p: any) => (<Model shadow={0.2} {...p}>
@@ -407,10 +421,10 @@ const Toaster = (p: any) => (<Model shadow={0.2} {...p}>
 export default () => (<>
   <Timeline overlap={0}>
     <Scene dur={3.2} enter="none" exit="none">
-      <World sky="indoor" cam={[{ t: 0, pos: [3, 2.3, 7], look: [0, 1.2, -0.5] }, { t: 3.2, pos: [1.8, 2, 5.2], look: [0, 1.3, -0.5] }]}>
+      <World sky="indoor" shot={[{ t: 0, on: [0, 1.2, -0.8], width: 5, from: 20 }, { t: 3.2, on: [0, 1.2, -0.8], width: 4, from: 10 }]}>
         <Scenery kind="kitchen" />
-        <Person {...hero} pos={[-0.6, 0, 0.4]} face={15} mood="surprised" pose="point" />
-        <Toaster pos={[0.2, 0.96, -3.05]} />
+        <Person {...hero} name="Ola" pos={[-0.6, 0, 0.4]} face={160} mood="surprised" pose="point" />
+        <Toaster pos={[0.6, 0.96, -2.9]} />
       </World>
       <Tag text="Ola, 29" x={360} y={520} />
     </Scene>
@@ -420,12 +434,12 @@ export default () => (<>
   <Captions words={words} per={1} size={110} upper={false} y={1180} />
 </>);
 \`\`\`
-   Camera recipes (a standing person's chest is y 1.2, the face y 1.7): wide \`pos [3, 2.3, 7]\` · medium \`pos [1.5, 1.9, 4]\` · close-up \`pos [0.6, 1.8, 2.2], look [x, 1.7, z]\` · from above \`pos [0, 7, 5]\`. Keep the camera at least 1.5 m from walls and things and never inside a wall (indoor rooms are about 9 × 7 m, open towards +z). Characters face +z (the camera); turn them to each other with face (90 = looks to +x, −90 = to −x).
+   Camera = \`shot\`: say what is in the MIDDLE of the picture (\`on\`) and how many metres fit ACROSS it (\`width\`; a 9:16 reel is narrow — everything that must be seen has to fit inside width). One person whole: \`on [x, 1.0, z], width 1.6\` · a face: \`on [x, 1.65, z], width 0.8\` · two people: \`on\` between them, width = their distance + 1.6 · a room: width 5–6 · \`from\` 0 front | 90 right | -90 left · \`up\` 12 normal | 60 from above. Two keyframes per shot so it moves a little. Characters face +z (the camera); turn them to each other with face (90 = looks to +x, −90 = to −x). Things that move take a path [[t, x, z], …] at real speed (a walk 1.4 m/s, a car in town 14 m/s) and point where they go by themselves.
    Overlays are px on a 1080 × 1920 frame: keep them between y 250 and y 1050 (captions sit at y ≈ 1180; the very top and bottom are covered by the app's buttons), never over a face. A Tag goes just above the head.
 c) CHECK — do not skip, this is what makes it good:
-   1. \`node "${dir}/render.mjs" videos/<reel>.tsx --at <t> --format jpg --draft\` for one frame in the middle of EVERY shot (one after another). Read every line it prints: "NOT IN THE KIT" and "WARN" lines must be fixed before going on. "WARN COLLISION" means things go into each other (a person in a wall, two people inside each other, a car through someone, a cup sunk in a table): move them or change the path/timing until it is gone.
-   2. OPEN each frame and check it against the script: is every named thing visible and recognisable? is anything there that should not be (a car, a siren, a hat)? are the characters the same as in the other shots? heads inside the frame? the camera not inside an object or a wall? overlays readable and not on a face? a phone call = pose "phone" (phone at the ear), reading a phone = pose "text"; anything thrown uses throwAt/throwTo so it leaves the hand (never an Item flying on a path)?
-   3. Fix and re-render the frames you changed. Then one \`--draft\` render of the whole reel, then the final render (no flag). The whole-reel render checks every frame: fix every "WARN COLLISION" it prints and render again.
+   1. \`node "${dir}/render.mjs" videos/<reel>.tsx --check\` — ONE command checks the whole reel. Read every line it prints: "NOT IN THE KIT" and every "WARN" line must be fixed (COLLISION = things inside each other or in a wall · GROUND = under the ground or hanging in the air · PATH = too fast, or a vehicle turning back on the spot · CAMERA = inside a thing, behind a wall, or nobody in the picture · FRAME = a panel, big text or a character cut off by the edge of the picture). Each line says what, where and how to fix it. Fix, run --check again, until it prints "CHECK OK".
+   2. OPEN the SHEET image it names (the whole reel in one picture, each frame stamped with its time) and check it against the script: is every named thing visible and recognisable? is anything there that should not be (a car, a siren, a hat)? are the characters the same as in the other shots? heads inside the frame? the camera not inside an object or a wall? overlays readable and not on a face? a phone call = pose "phone" (phone at the ear), reading a phone = pose "text"; anything thrown uses throwAt/throwTo so it leaves the hand (never an Item flying on a path)?
+   3. Something wrong in the sheet → fix it and run --check again (for one unclear moment: \`--at <t> --format jpg --draft\`). When it is right: the final render (no flag). It checks every frame once more: if it still prints a WARN, fix it and render again.
 d) Answer with the output path, then the REEL HAND-OFF. If something from the script could not be shown, say so plainly in one line.
 
 ${REEL_HANDOFF}`;

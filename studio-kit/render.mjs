@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Alter Studio renderer.
 //   node render.mjs <video.tsx> [--draft] [--sizes reel,square,wide] [--format mp4|webm|gif|png|jpg] [--at 2.5] [--out path]
+//   node render.mjs <video.tsx> --check   → the whole film at a glance: every scene problem (WARN …) + one image with
+//                                           frames from start to end ("SHEET <path>"), each stamped with its time
 // The video file exports `meta` and a default component built from 'alter-kit'. Output path is printed as "OUTPUT <path>".
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
@@ -10,7 +12,7 @@ const STUDIO = dirname(fileURLToPath(import.meta.url));
 const FORMATS = { reel: [1080, 1920], story: [1080, 1920], square: [1080, 1080], post: [1080, 1350], wide: [1920, 1080], thumb: [1280, 720], banner: [1500, 500] };
 
 const argv = process.argv.slice(2);
-const VALUE_FLAGS = new Set(['sizes', 'format', 'at', 'out']);
+const VALUE_FLAGS = new Set(['sizes', 'format', 'at', 'out', 'look']);
 const flags = {};
 const positional = [];
 for (let i = 0; i < argv.length; i++) {
@@ -32,6 +34,9 @@ if (!existsSync(src)) {
   process.exit(2);
 }
 const draft = !!flag('draft');
+// --look toon: draw every 3D World in that look, whatever the file says (to compare looks without editing it)
+const inputProps = flag('look') ? { look: String(flag('look')) } : {};
+const check = !!flag('check');
 const format = String(flag('format') ?? '').toLowerCase();
 const at = flag('at') !== undefined ? Number(flag('at')) : undefined;
 const sizes = flag('sizes') ? String(flag('sizes')).split(',').map((s) => s.trim()).filter(Boolean) : [null];
@@ -148,6 +153,9 @@ try {
   console.error(`Using ${exe} (could not download Remotion's Chrome: ${e.message})`);
   browser = { browserExecutable: exe, chromeMode: 'chrome-for-testing' };
 }
+// draw with the graphics card when there is one (many times faster for 3D); ALTER_GL=swangle forces software drawing
+const GL = process.env.ALTER_GL || 'angle';
+browser = { ...browser, chromiumOptions: { gl: GL }, timeoutInMilliseconds: 120000 };
 progress('bundle', 0.1, true);
 const NM = join(STUDIO, 'node_modules');
 const serveUrl = await bundle({
@@ -165,11 +173,47 @@ const serveUrl = await bundle({
   }),
 });
 
-const comp = await selectComposition({ serveUrl, id, inputProps: {}, ...browser });
+let comp;
+try {
+  comp = await selectComposition({ serveUrl, id, inputProps, ...browser });
+} catch (e) {
+  if (GL === 'swangle' || !/gl|gpu|angle|context|browser/i.test(String(e?.message))) throw e;
+  // no usable graphics card: draw in software
+  browser = { ...browser, chromiumOptions: { gl: 'swangle' } };
+  comp = await selectComposition({ serveUrl, id, inputProps, ...browser });
+}
 const isStill = comp.durationInFrames <= 1 || at !== undefined || ['png', 'jpg', 'jpeg', 'webp'].includes(format);
 const ext = isStill ? (['jpg', 'jpeg'].includes(format) ? 'jpg' : format === 'webp' ? 'webp' : 'png') : format === 'webm' ? 'webm' : format === 'gif' ? 'gif' : 'mp4';
 const outFlag = flag('out');
 const outputs = [];
+if (check) {
+  // a small, quick pass over the whole film: the scene check runs on 4 frames of every second
+  const { spawnSync } = await import('node:child_process');
+  const dir = typeof outFlag === 'string' ? resolve(outFlag) : join(process.cwd(), 'renders');
+  mkdirSync(dir, { recursive: true });
+  const seconds = comp.durationInFrames / comp.fps;
+  const sheet = join(dir, `${id}-check.jpg`);
+  if (comp.durationInFrames <= 1) {
+    await renderStill({ ...browser, onBrowserLog, logLevel: 'error', composition: comp, serveUrl, output: sheet, frame: 0, imageFormat: 'jpeg', scale: 0.5, inputProps: { ...inputProps, check: true } });
+  } else {
+    const gif = join(dir, `${id}-check.gif`);
+    await renderMedia({
+      ...browser, onBrowserLog, logLevel: 'error', composition: comp, serveUrl, outputLocation: gif, inputProps: { ...inputProps, check: true },
+      codec: 'gif', everyNthFrame: Math.max(1, Math.round(comp.fps / 4)), scale: 0.25, imageFormat: 'jpeg', jpegQuality: 70,
+      onProgress: ({ progress: p }) => progress('render', 0.25 + 0.7 * p),
+    });
+    const cells = Math.max(4, Math.min(15, Math.round(seconds / 1.5)));
+    const cols = Math.min(5, cells);
+    const r = spawnSync(process.execPath, [join(STUDIO, 'ff.mjs'), '-i', gif, '-vf', `fps=${(cells / seconds).toFixed(4)},tile=${cols}x${Math.ceil(cells / cols)}`, '-frames:v', '1', '-q:v', '4', sheet], { encoding: 'utf8' });
+    rmSync(gif, { force: true });
+    if (!existsSync(sheet)) console.error('The sheet could not be made: ' + String(r.stderr ?? '').trim().split('\n').pop());
+  }
+  done();
+  for (const w of warns) console.log(`WARN ${w}`);
+  console.log(warns.size ? `CHECK ${warns.size} problem${warns.size > 1 ? 's' : ''} — fix every WARN line above and run --check again.` : 'CHECK OK — no scene problems found.');
+  if (existsSync(sheet)) console.log(`SHEET ${sheet}`);
+  process.exit(0);
+}
 for (let i = 0; i < sizes.length; i++) {
   const size = sizes[i];
   const dims = size && FORMATS[size] ? FORMATS[size] : [comp.width, comp.height];
@@ -182,11 +226,11 @@ for (let i = 0; i < sizes.length; i++) {
   const base = 0.25 + (0.75 * i) / sizes.length;
   const span = 0.75 / sizes.length;
   if (isStill) {
-    await renderStill({ ...browser, onBrowserLog, composition, serveUrl, output, frame: at !== undefined ? Math.min(comp.durationInFrames - 1, Math.round(at * comp.fps)) : 0, imageFormat: ext === 'jpg' ? 'jpeg' : ext, scale: draft ? 0.5 : 1, ...(ext === 'jpg' ? { jpegQuality: 92 } : {}) });
+    await renderStill({ ...browser, onBrowserLog, logLevel: 'error', composition, serveUrl, output, inputProps, frame: at !== undefined ? Math.min(comp.durationInFrames - 1, Math.round(at * comp.fps)) : 0, imageFormat: ext === 'jpg' ? 'jpeg' : ext, scale: draft ? 0.5 : 1, ...(ext === 'jpg' ? { jpegQuality: 92 } : {}) });
     progress('render', base + span, true);
   } else {
     await renderMedia({
-      ...browser, onBrowserLog, composition, serveUrl, outputLocation: output, inputProps: {},
+      ...browser, onBrowserLog, logLevel: 'error', composition, serveUrl, outputLocation: output, inputProps,
       codec: ext === 'webm' ? 'vp8' : ext === 'gif' ? 'gif' : 'h264',
       everyNthFrame: ext === 'gif' ? 2 : 1,
       scale: draft ? 0.5 : 1,

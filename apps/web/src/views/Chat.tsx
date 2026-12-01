@@ -4,7 +4,7 @@ import { SendContext } from '../components/RichBlocks';
 import { ArrowDown, ArrowUp, AudioLines, Mic, Crosshair, ListChecks, Undo2, WandSparkles, Eye, FileText, Film, FolderKanban, Menu, MessageCircle, MonitorPlay, Music, Paperclip, Plus, Search, Settings2, Square, Terminal, Trash2, Upload, Wrench, X, Clock, CornerDownRight, Copy, Check, RotateCcw, Pencil, ShieldCheck, Zap } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ProviderPicker, getPref } from '../components/ProviderPicker';
+import { ProviderPicker, getPref, setPref, type ChatPref } from '../components/ProviderPicker';
 import { AccessPicker, PlusMenu, ProjectPicker } from '../components/ComposerMenus';
 import { MentionMenu, useMentions } from '../components/Mentions';
 import { PluginTagMenu, usePluginTags } from '../components/PluginTags';
@@ -14,6 +14,7 @@ import { Robot } from '../components/Robot';
 import { AgentDrawer, agentName } from '../components/agentKit';
 import { LimitDialog, type LimitHit } from '../components/LimitDialog';
 import { api, clientId, guest, invalidate, setCached, streamChat, uploadFile, useData, type Attachment, type Author, type ChatError, type Access, type Agent, type Conversation, type Draft, type Message, type Preview, type Project, type ProviderStatus, type RenderProgress, type Status } from '../api';
+import { AgentChat } from '../components/AgentChat';
 import { Markdown } from '../components/Markdown';
 import { AnswerWithProposals } from '../components/Proposal';
 import { CrewBoard } from '../components/CrewBoard';
@@ -217,7 +218,9 @@ export function ChatView() {
     }
   };
   const access = accessState;
-  const [provider, setProvider] = useState('default');
+  const [provider, setProviderState] = useState('default');
+  // this chat's own model + effort (null = not picked here: the device's usual choice for that AI)
+  const [chatPref, setChatPref] = useState<ChatPref | null>(null);
   const [limitHit, setLimitHit] = useState<LimitHit | null>(null);
   const [input, setInput] = useChatDraft(routeId ?? `new:${projectFromQuery ?? ''}:${agentId ?? ''}`);
   /** Editing an earlier message: sending replaces it and everything after it. */
@@ -306,14 +309,16 @@ export function ChatView() {
     if (conv) {
       // "Full control" once = always: older chats are lifted to the remembered level (agents keep their own)
       setAccessState(!conv.agent_id && remembered && RANK[remembered] > RANK[conv.access] ? remembered : conv.access);
-      setProvider(conv.provider ?? 'default');
+      setProviderState(conv.provider ?? 'default');
+      setChatPref(conv.model != null || conv.effort != null ? { model: conv.model ?? '', effort: conv.effort ?? '' } : null);
     } else if (!routeId) {
       let last: Access | null = null;
       try { last = localStorage.getItem('altter.access') as Access | null; } catch {}
       setAccessState(agent?.access ?? remembered ?? (last && ['chat', 'read', 'full'].includes(last) ? last : 'chat'));
-      setProvider('default');
+      setProviderState('default');
+      setChatPref(null);
     }
-  }, [conv?.id, routeId, agent?.id, status?.settings.defaultAccess]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [conv?.id, conv?.provider, conv?.model, conv?.effort, routeId, agent?.id, status?.settings.defaultAccess]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a fresh chat starts without the previous chat's preview
   useEffect(() => {
@@ -520,6 +525,28 @@ export function ChatView() {
   }, [messages.length, live?.text, live?.steps.length]);
 
   const patchLive = (k: string, f: (l: Live) => Live) => setLives((all) => (all[k] ? { ...all, [k]: f(all[k]) } : all));
+  const livesRef = useRef(lives);
+  livesRef.current = lives;
+  /** The answer ended on the computer but its end never reached this screen: show what was saved. */
+  const endLive = (k: string) => {
+    setLives((all) => { const { [k]: _, ...rest } = all; return rest; });
+    // my own stream that went silent: the answer is finished there, so letting go of it stops nothing
+    aborts.current[k]?.abort();
+    invalidate(`/api/conversations/${k}`, '/api/conversations', '/api/usage');
+  };
+  /** Another AI for this chat: it stays with the chat (leave and come back, here or on the phone). */
+  const setProvider = (id: string) => {
+    setProviderState(id);
+    setChatPref(null);
+    if (routeId && !guest && !agentId) api(`/api/conversations/${routeId}`, { method: 'PUT', body: { provider: id === 'default' ? null : id, model: null, effort: null } }).then(() => invalidate(`/api/conversations/${routeId}`)).catch(() => {});
+  };
+  const resolvedProvider = provider === 'default' ? providers?.find((p) => p.isDefault)?.id : provider;
+  const pickPref = (p: ChatPref) => {
+    setChatPref(p);
+    // also this device's usual choice for that AI, so the next new chat starts the same way
+    if (resolvedProvider) setPref(resolvedProvider, p);
+    if (routeId && !guest && !agentId) api(`/api/conversations/${routeId}`, { method: 'PUT', body: { model: p.model, effort: p.effort } }).then(() => invalidate(`/api/conversations/${routeId}`)).catch(() => {});
+  };
 
   // the page being built: same handling for my own answers and for answers someone else in the session asked for
   const showPreview = (p: Preview) => {
@@ -556,7 +583,11 @@ export function ChatView() {
     else if (ev === 'preview') showPreview(data);
     else if (ev === 'draft') showDraft(data);
     else if (ev === 'progress') patchLive(k, (l) => ({ ...l, progress: data }));
-    else if (ev === 'followup') {
+    else if (ev === 'idle') {
+      // joined (or re-joined) and nothing is being written: an answer still shown as running here has ended meanwhile
+      const cur = livesRef.current[k];
+      if (cur && !cur.done && cur.remote) endLive(k);
+    } else if (ev === 'followup') {
       if (data.cid !== clientId) patchLive(k, (l) => ({ ...l, followUps: [...(l.followUps ?? []), { text: data.text, at: l.text.length, author: data.author }] }));
     } else if (ev === 'done' || ev === 'error') {
       patchLive(k, (l) => ({ ...l, done: true, text: ev === 'done' ? data.text : l.text || `⚠️ ${data.message}` }));
@@ -565,6 +596,38 @@ export function ChatView() {
     }
   };
   const room = useRoom(routeId, myName, onRun);
+
+  // ---------- never "thinking" for an answer that is already there ----------
+  // The live stream can go quiet without an end (a sleeping tab or phone, a dropped or buffering connection).
+  // While an answer shows as running, ask the computer now and then; when it says nothing runs any more, show the saved answer.
+  const liveMark = live && !live.done ? `${live.text.length}:${live.steps.length}` : '';
+  const liveMarkRef = useRef({ mark: '', at: 0 });
+  if (liveMarkRef.current.mark !== liveMark) liveMarkRef.current = { mark: liveMark, at: Date.now() };
+  const liveOn = !!routeId && !!live && !live.done;
+  useEffect(() => {
+    if (!liveOn || !routeId) return;
+    const k = routeId;
+    let idle = 0, stop = false;
+    const check = async () => {
+      if (stop || document.hidden) return;
+      try {
+        const r = await api<{ running: boolean }>(`/api/conversations/${k}/run`);
+        if (stop) return;
+        if (r.running) {
+          idle = 0;
+          // it is still writing but nothing reached this screen for a while: join again for the answer as it stands
+          const cur = livesRef.current[k];
+          if (cur?.remote && Date.now() - liveMarkRef.current.at > 20_000) { liveMarkRef.current.at = Date.now(); room.resync(); }
+        } else if (++idle >= 2) endLive(k);
+      } catch {}
+    };
+    const id = setInterval(check, 4000);
+    const wake = () => { if (!document.hidden) { invalidate(`/api/conversations/${k}`); void check(); } };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('online', wake);
+    return () => { stop = true; clearInterval(id); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); window.removeEventListener('online', wake); };
+  }, [liveOn, routeId]); // eslint-disable-line react-hooks/exhaustive-deps
   usePointerShare(threadRef, room.send, room.others.length > 0);
   const me = room.members.find((m) => m.cid === clientId);
   useEffect(() => {
@@ -584,6 +647,7 @@ export function ChatView() {
     text = text.trim();
     const ready = extra?.attachments ?? (via ? [] : files.filter((f) => f.att).map((f) => f.att!));
     if (!via && live && !live.done && text && !ready.length) return followUp(text);
+    if (!via && uploading && (text || ready.length)) { toast(t('chat.waitUpload'), 'info'); return; }
     if ((!text && !ready.length) || (live && !live.done) || (!via && uploading)) return;
     if (guest && !guest.guestsCanSend) return;
     // React state updates are deferred: two Enter events can arrive before `live` changes.
@@ -613,12 +677,12 @@ export function ChatView() {
     aborts.current[k] = ctrl;
     setLives((all) => ({ ...all, [k]: { user: text, attachments: ready, author: guest && me ? { name: me.name, color: me.color } : null, text: '', steps: [], startedAt: Date.now(), done: false } }));
     const resolved = useProvider === 'default' ? providers?.find((p) => p.isDefault)?.id : useProvider;
-    const pref = resolved ? getPref(resolved) : { model: '', effort: '' };
+    const pref = chatPref ?? (resolved ? getPref(resolved) : { model: '', effort: '' });
     try {
       const res = await streamChat(
         guest
           ? { conversationId: routeId, message: text, attachments: ready.map((a) => a.id), cid: clientId, name: myName, ...(guest.member ? { access, plan: plan || undefined } : {}) }
-          : { conversationId: routeId, projectId, agentId, message: text, attachments: ready.map((a) => a.id), cid: clientId, name: myName, provider: useProvider === 'default' ? undefined : useProvider, access, plan: plan || undefined, model: pref.model || undefined, effort: pref.effort || undefined },
+          : { conversationId: routeId, projectId, agentId, message: text, attachments: ready.map((a) => a.id), cid: clientId, name: myName, provider: useProvider === 'default' ? undefined : useProvider, access, plan: plan || undefined, model: chatPref ? pref.model : pref.model || undefined, effort: chatPref ? pref.effort : pref.effort || undefined },
         {
           meta: (m) => {
             accepted = true;
@@ -648,7 +712,7 @@ export function ChatView() {
       );
       const now = new Date().toISOString();
       setCached<Conversation & { messages: Message[] }>(`/api/conversations/${res.conversationId}`, (prev) => ({
-        ...(prev ?? { id: res.conversationId, title: text.slice(0, 60), provider: null, project_id: projectId, access, created_at: now, updated_at: now }),
+        ...(prev ?? { id: res.conversationId, title: text.slice(0, 60), provider: useProvider === 'default' ? null : useProvider, model: chatPref?.model ?? null, effort: chatPref?.effort ?? null, project_id: projectId, access, created_at: now, updated_at: now }),
         messages: [...(prev?.messages ?? []).filter((m) => !(m.role === 'user' && m.content === text)), { id: Date.now(), role: 'user', content: text, attachments: ready, author: guest && me ? { name: me.name, color: me.color } : null, provider: null, created_at: now }, { id: Date.now() + 1, role: 'assistant', content: res.text, provider: res.provider, created_at: now }],
       }));
       invalidate(`/api/conversations/${res.conversationId}`);
@@ -666,6 +730,11 @@ export function ChatView() {
           return rest;
         });
         setInput(text);
+        return;
+      }
+      if (accepted && err.name !== 'AbortError' && k !== 'new' && /connection closed|network|failed to fetch|load failed|terminated|aborted/i.test(err.message ?? '')) {
+        patchLive(k, (l) => ({ ...l, remote: true }));
+        if (k === routeId) room.resync();
         return;
       }
       if (err.name !== 'AbortError') toast(err.message, 'error');
@@ -691,9 +760,13 @@ export function ChatView() {
     const queue = () => setQueued((q) => ({ ...q, [k]: [...(q[k] ?? []), text] }));
     if (!routeId) return queue();
     try {
-      const r = await api<{ delivered: boolean }>(`/api/conversations/${routeId}/followup`, { method: 'POST', body: { message: text, cid: clientId, name: myName } });
+      const r = await api<{ delivered: boolean; running?: boolean }>(`/api/conversations/${routeId}/followup`, { method: 'POST', body: { message: text, cid: clientId, name: myName } });
       if (r.delivered) patchLive(k, (l) => ({ ...l, followUps: [...(l.followUps ?? []), { text, at: l.text.length, author: guest && me ? { name: me.name, color: me.color } : null }] }));
-      else queue();
+      else {
+        queue();
+        // the answer this screen still shows as running has ended: show it, and the queued message goes out at once
+        if (r.running === false) endLive(k);
+      }
     } catch {
       queue();
     }
@@ -846,6 +919,7 @@ export function ChatView() {
                   {agent ? <Robot avatar={agent.avatar} size={84} /> : <Logo size={64} />}
                 </motion.div>
                 <h2 style={{ fontSize: 24, margin: '18px 0 6px', letterSpacing: '-0.02em' }}>{agent ? agentName(agent, t) : t('chat.empty.title')}</h2>
+                {agent && host && !inWs && <div className="agent-history"><AgentChat id={agent.id} embedded historyOnly onClose={() => {}} /></div>}
                 <p className="muted" style={{ margin: '0 0 24px' }}>{agent ? (agent.templateId ? t(`tpl.${agent.templateId}.desc` as Key) : agent.description) || t('chat.empty.lead') : project ? project.name : t('chat.empty.lead')}</p>
                 <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
                   {(['chat.suggest1', 'chat.suggest2', 'chat.suggest3', 'chat.suggest4'] as Key[]).map((k, i) => (
@@ -1032,7 +1106,7 @@ export function ChatView() {
                   onLibrary={() => setLibrary(true)}
                 />
               )}
-              {host && <ProviderPicker value={provider} onChange={setProvider} />}
+              {host && <ProviderPicker value={provider} onChange={setProvider} pref={chatPref ?? undefined} onPref={pickPref} />}
               {(host || guest?.member) && <AccessPicker value={access} onChange={setAccess} />}
               {host && (
                 <ProjectPicker

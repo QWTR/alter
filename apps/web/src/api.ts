@@ -29,14 +29,14 @@ export interface Project {
   createdAt: string; updatedAt: string; chats?: number; agents?: number; lastActivity?: string | null;
 }
 export interface Share { token: string; conversationId: string; createdAt: string; guestsCanSend: boolean }
-export interface Conversation { id: string; title: string; provider: string | null; project_id: string | null; agent_id?: string | null; parent_id?: string | null; crew?: string | null; access: Access; created_at: string; updated_at: string; share?: Share | null }
+export interface Conversation { id: string; title: string; provider: string | null; model?: string | null; effort?: string | null; project_id: string | null; agent_id?: string | null; parent_id?: string | null; crew?: string | null; access: Access; created_at: string; updated_at: string; share?: Share | null }
 export interface Attachment { id: string; name: string; type: string; size: number; url: string }
 export interface Author { name: string; color: string }
 export interface Message { id: number; role: 'user' | 'assistant'; content: string; provider: string | null; created_at: string; attachments?: Attachment[]; author?: Author | null; media?: MediaItem[]; /** pages that exist on disk (from the server) */ pages?: string[] }
 /** A rendered video / image / sound the answer points to. */
 export interface MediaItem { url: string; name: string; kind: 'video' | 'image' | 'audio'; size: number; mtime: number; folder?: string }
 export interface RenderProgress { stage: string; pct: number; label?: string }
-export interface Brand { accent?: string; accent2?: string; display?: string; body?: string; logo?: string; theme?: string; name?: string; fontFile?: string; hasImageKey?: boolean; reelUse?: string; swear?: string; audience?: string }
+export interface Brand { accent?: string; accent2?: string; display?: string; body?: string; logo?: string; theme?: string; name?: string; fontFile?: string; hasImageKey?: boolean; reelUse?: string; swear?: string; audience?: string; look3d?: string }
 export interface StudioInfo { dir: string; ready: boolean; installing: boolean; upToDate: boolean; error: string | null; brand: Brand; renders: MediaItem[] }
 export type MonitorType = 'http' | 'tcp' | 'ping' | 'command';
 export interface MonitorSpec { type: MonitorType; target: string; everyMinutes: number; autoFix: boolean }

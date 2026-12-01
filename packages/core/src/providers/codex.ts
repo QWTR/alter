@@ -82,10 +82,12 @@ export const codex: Provider = {
 /** -c overrides for one MCP server (values are TOML; JSON strings/arrays are valid TOML). */
 function codexMcp(m: { name: string; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> }): string[] {
   const k = `mcp_servers.${m.name}`;
+  // ALTTER's own tools (and the plugins the user added) never wait for an approval nobody can give in exec mode
+  const ok = ['-c', `${k}.default_tools_approval_mode="approve"`];
   const table = (o: Record<string, string>) => `{${Object.entries(o).map(([a, b]) => `${JSON.stringify(a)}=${JSON.stringify(b)}`).join(',')}}`;
-  if (m.url) return ['-c', `${k}.url=${JSON.stringify(m.url)}`, ...(m.headers ? ['-c', `${k}.http_headers=${table(m.headers)}`] : [])];
+  if (m.url) return [...ok, '-c', `${k}.url=${JSON.stringify(m.url)}`, ...(m.headers ? ['-c', `${k}.http_headers=${table(m.headers)}`] : [])];
   const shim = process.platform === 'win32' && /^(npx|uvx|npm|pnpm|bunx)$/i.test(m.command ?? '');
   const command = shim ? 'cmd' : m.command!;
   const args = shim ? ['/c', m.command!, ...(m.args ?? [])] : m.args ?? [];
-  return ['-c', `${k}.command=${JSON.stringify(command)}`, '-c', `${k}.args=${JSON.stringify(args)}`, ...(m.env ? ['-c', `${k}.env=${table(m.env)}`] : [])];
+  return [...ok, '-c', `${k}.command=${JSON.stringify(command)}`, '-c', `${k}.args=${JSON.stringify(args)}`, ...(m.env ? ['-c', `${k}.env=${table(m.env)}`] : [])];
 }

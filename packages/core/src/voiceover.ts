@@ -203,3 +203,20 @@ export function timings(al: any) {
   const duration = words.length ? +(words[words.length - 1].end + 0.25).toFixed(3) : 0;
   return { duration, lines, words };
 }
+
+/** The ElevenLabs key for tools ALTTER starts (clips, inserts): connected once in Settings → Plugins, used everywhere. */
+export const voiceEnv = (): Record<string, string> => { const k = elevenKey(); return k ? { ALTER_ELEVENLABS_KEY: k } : {}; };
+
+/** The voices one can pick: VoiceStudio's (local) and, when connected, ElevenLabs' (the account's own + the library ones it added). */
+export async function listVoices() {
+  const vs = await voiceStudioStatus();
+  let eleven: { id: string; name: string; labels?: string }[] = [];
+  const key = elevenKey();
+  if (key) {
+    try {
+      const r = await fetch(`${ELEVEN}/v1/voices`, { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(15_000) });
+      if (r.ok) eleven = ((await r.json()).voices ?? []).map((x: any) => ({ id: x.voice_id, name: x.name, labels: [x.labels?.gender, x.labels?.accent, x.labels?.age, x.labels?.use_case ?? x.labels?.['use case']].filter(Boolean).join(' · '), preview: x.preview_url }));
+    } catch {}
+  }
+  return { elevenlabs: { connected: !!key, voices: eleven }, voicestudio: { up: vs.up, voices: vs.voices ?? [] } };
+}

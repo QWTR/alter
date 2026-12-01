@@ -331,9 +331,108 @@ const json = (o, status = 200) => [status, { 'content-type': 'application/json',
 const readBody = (req, max = 1 << 20) => new Promise((res, rej) => { let n = 0; const c = []; req.on('data', (d) => { n += d.length; if (n > max) { rej(new Error('too big')); req.destroy(); } else c.push(d); }); req.on('end', () => res(Buffer.concat(c).toString())); req.on('error', rej); });
 const claimOk = (c) => /^[A-Za-z0-9_-]{20,64}$/.test(String(c || ''));
 
-/** The relay's own pages under /_alter/ (health, buying a hosted link, Stripe). Returns null for everything else. */
+// ---------- licence keys: builds made for somebody else ask here whether their key still works ----------
+// The owner (whoever holds ALTER_RELAY_KEY) makes keys, switches them off and on, and frees them from a computer.
+// Every "yes" is signed with ALTER_LIC_SIGN (an Ed25519 private key), so an app cannot be fooled by a fake server.
+const LIC_SIGN = process.env.ALTER_LIC_SIGN || '';
+const LIC_GRACE_H = Number(process.env.ALTER_LIC_GRACE_HOURS || 72); // how long an app keeps working without reaching the relay
+const LIC_FILE = join(HERE, 'licences', 'licences.json');
+// the signing key: ALTER_LIC_SIGN, or the file the owner's ALTTER sent once (licences/sign.key) — it never has to be typed or uploaded by hand
+const LIC_KEYFILE = join(HERE, 'licences', 'sign.key');
+const toSigner = (b64) => createPrivateKey({ key: Buffer.from(b64, 'base64'), format: 'der', type: 'pkcs8' });
+let licSigner = null;
+try { if (LIC_SIGN) licSigner = toSigner(LIC_SIGN); else if (existsSync(LIC_KEYFILE)) licSigner = toSigner(readFileSync(LIC_KEYFILE, 'utf8').trim()); } catch (e) { console.error('The licence signing key is not valid: ' + e.message); }
+let licences = [];
+try { licences = JSON.parse(readFileSync(LIC_FILE, 'utf8')); } catch { /* none yet */ }
+const licSave = () => { mkdirSync(dirname(LIC_FILE), { recursive: true }); writeFileSync(LIC_FILE + '.tmp', JSON.stringify(licences, null, 1)); renameSync(LIC_FILE + '.tmp', LIC_FILE); };
+const licHash = (key) => createHash('sha256').update('altter-key:' + String(key).trim().toUpperCase()).digest('hex');
+const licPublic = (l) => ({ id: l.id, name: l.name, hint: l.hint, created: l.created, until: l.until ?? null, revoked: !!l.revoked, seats: l.seats ?? 1, machines: (l.machines ?? []).map((m) => ({ id: m.id.slice(0, 8), host: m.host, first: m.first, last: m.last, v: m.v })), lastSeen: l.lastSeen ?? null, lastDenied: l.lastDenied ?? null });
+const licTries = new Map(); // ip → [times]: guessing keys is slowed down
+function licLimited(ip) {
+  const now = Date.now();
+  const a = (licTries.get(ip) ?? []).filter((t) => now - t < 60_000);
+  a.push(now); licTries.set(ip, a);
+  if (licTries.size > 5000) licTries.clear();
+  return a.length > 30;
+}
+const isOwner = (req) => { const k = String(req.headers['x-alter-key'] || ''); return k.length === KEY.length && timingSafeEqual(Buffer.from(k), Buffer.from(KEY)); };
+async function licence(req, p) {
+  // the owner's ALTTER hands over the signing key once (kept if one is already there)
+  if (p === '/_alter/lic/admin/setup' && req.method === 'POST') {
+    if (!isOwner(req)) return json({ error: 'Not allowed' }, 401);
+    if (licSigner) return json({ ok: true, kept: true });
+    let b = {};
+    try { b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}'); } catch { /* empty */ }
+    try { licSigner = toSigner(String(b.sign || '')); } catch { return json({ error: 'Not a valid signing key' }, 400); }
+    mkdirSync(dirname(LIC_KEYFILE), { recursive: true });
+    writeFileSync(LIC_KEYFILE, String(b.sign), { mode: 0o600 });
+    log('licence signing key received');
+    return json({ ok: true });
+  }
+  if (!licSigner) return json({ ok: false, reason: 'error', error: 'Licences are not set up on this relay yet.' }, 503);
+  if (p === '/_alter/lic/check' && req.method === 'POST') {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (licLimited(ip)) return json({ ok: false, reason: 'error', error: 'Too many tries, wait a minute.' }, 429);
+    let b = {};
+    try { b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}'); } catch { /* empty */ }
+    const mach = String(b.machine || '');
+    if (!/^[a-f0-9]{16,64}$/.test(mach) || !b.key) return json({ ok: false, reason: 'unknown' }, 401);
+    const l = licences.find((x) => x.hash === licHash(b.key));
+    if (!l) return json({ ok: false, reason: 'unknown' }, 401);
+    const now = new Date().toISOString();
+    const deny = (reason) => { l.lastDenied = { at: now, reason, host: String(b.host || '').slice(0, 60) }; licSave(); return json({ ok: false, reason }, 403); };
+    if (l.revoked) return deny('revoked');
+    if (l.until && Date.parse(l.until) < Date.now()) return deny('expired');
+    l.machines ??= [];
+    let m = l.machines.find((x) => x.id === mach);
+    if (!m) {
+      if (l.machines.length >= (l.seats ?? 1)) return deny('machine');
+      m = { id: mach, first: now };
+      l.machines.push(m);
+    }
+    m.last = now; m.host = String(b.host || '').slice(0, 60); m.v = String(b.v || '').slice(0, 20);
+    l.lastSeen = now;
+    licSave();
+    // good until the grace runs out, but never past the key's own end date
+    const exp = Math.min(Date.now() + LIC_GRACE_H * 3600_000, l.until ? Date.parse(l.until) : Infinity);
+    const body = Buffer.from(JSON.stringify({ k: l.id, m: mach, iat: Date.now(), exp, name: l.name, until: l.until ?? null })).toString('base64url');
+    return json({ ok: true, token: body + '.' + sign(null, Buffer.from(body), licSigner).toString('base64url') });
+  }
+  if (!p.startsWith('/_alter/lic/admin/')) return json({ error: 'Not found' }, 404);
+  if (!isOwner(req)) return json({ error: 'Not allowed' }, 401);
+  const act = p.slice('/_alter/lic/admin/'.length);
+  if (act === 'list' && req.method === 'GET') return json({ licences: licences.map(licPublic), graceHours: LIC_GRACE_H });
+  if (req.method !== 'POST') return json({ error: 'Not found' }, 404);
+  let b = {};
+  try { b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}'); } catch { /* empty */ }
+  if (act === 'create') {
+    const name = String(b.name || '').trim().slice(0, 80);
+    if (!name) return json({ error: 'Give the key a name (who it is for).' }, 400);
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const key = 'ALT-' + Array.from({ length: 4 }, () => Array.from(randomBytes(5), (x) => A[x % A.length]).join('')).join('-');
+    const days = Number(b.days) || 0;
+    const l = { id: randomBytes(6).toString('hex'), name, hash: licHash(key), hint: key.slice(0, 9) + '…' + key.slice(-3), created: new Date().toISOString(), until: days > 0 ? new Date(Date.now() + days * 86400_000).toISOString() : null, seats: Math.max(1, Math.min(50, Number(b.seats) || 1)), revoked: false, machines: [] };
+    licences.push(l); licSave();
+    log('licence created:', l.id, name);
+    return json({ key, licence: licPublic(l) }); // the key itself is shown only this once
+  }
+  const l = licences.find((x) => x.id === b.id);
+  if (!l) return json({ error: 'No such key' }, 404);
+  if (act === 'revoke') l.revoked = true;
+  else if (act === 'restore') l.revoked = false;
+  else if (act === 'unbind') l.machines = [];
+  else if (act === 'update') { if (b.name) l.name = String(b.name).slice(0, 80); if (b.seats) l.seats = Math.max(1, Math.min(50, Number(b.seats))); if ('days' in b) l.until = Number(b.days) > 0 ? new Date(Date.now() + Number(b.days) * 86400_000).toISOString() : null; }
+  else if (act === 'delete') licences = licences.filter((x) => x !== l);
+  else return json({ error: 'Not found' }, 404);
+  licSave();
+  log('licence', act + ':', l.id, l.name);
+  return json({ ok: true, licence: act === 'delete' ? null : licPublic(l) });
+}
+
+/** The relay's own pages under /_alter/ (health, buying a hosted link, Stripe, licence keys). Returns null for everything else. */
 async function own(req, url) {
   const p = url.pathname.replace(/^\/h\/[a-z0-9]+(?=\/_alter\/)/, '');
+  if (p.startsWith('/_alter/lic/')) return licence(req, p);
   if (p === '/_alter/health') {
     // the health of the computer this address belongs to (/h/<id>/…, <id>.domain or the cookie), else the main one
     const hid = url.pathname.match(/^\/h\/([a-z0-9]+)\//)?.[1];

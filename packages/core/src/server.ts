@@ -11,7 +11,7 @@ import { handleCouncilMcp } from './council.ts';
 import { agentStatuses } from './status.ts';
 import { ensureVoice, transcribe, voiceStatus } from './voice.ts';
 import { normalizeUrl, seoAudit } from './seo.ts';
-import { exportVoiceEngine, setVoiceEngine, speak, voiceEngineSetting as voiceoverStatusEngine, voiceoverStatus, voiceStudioStatus } from './voiceover.ts';
+import { listVoices, exportVoiceEngine, setVoiceEngine, speak, voiceEngineSetting as voiceoverStatusEngine, voiceoverStatus, voiceStudioStatus } from './voiceover.ts';
 import { installVoiceStudio, openVoiceStudioWindow, startVoiceStudio, vsAppStatus, vsExe } from './voicestudioApp.ts';
 import { sendFollowUp } from './followups.ts';
 import { deleteRender, ensureStudio, mediaFor, publicBrand, listRenders, mediaForFiles, mediaIn, mediaNamedIn, serveMedia, setBrand, studioStatus } from './studio.ts';
@@ -30,6 +30,7 @@ import { all as dbAll, run } from './db.ts';
 import { enhancePrompt } from './enhance.ts';
 import { addPushSub, notifyPhones, pushSubs, removePushForDevice, removePushSub, vapid } from './push.ts';
 import { getBoard, hasBoard } from './crewBoard.ts';
+import registerExt from '#ext';
 import { crewSize, handleHandsMcp, handsEnabled, handsSessions, setHandsEnabled, stopAllHands, wantsHands } from './hands.ts';
 import { HOME, LANGUAGES, loadConfig, projectsDir, updateConfig, workspaceDir, type Language } from './config.ts';
 import { bus, emit, type AlterEvent } from './events.ts';
@@ -54,10 +55,10 @@ import { VERSION } from './version.ts';
 import { MAX_UPLOAD, getUpload, saveUpload, serveUpload, type Attachment } from './uploads.ts';
 import { addCalendar, publicCalendars, removeCalendar, upcoming } from './calendar.ts';
 import { convertSale, deleteSale, draftSale, getSale, KINDS, listSales, salesStats, saveSale, sellerProfile, setSellerProfile } from './sales.ts';
-import { checkUpdate, installUpdate, startUpdateChecks, updateInfo } from './updates.ts';
+import { checkUpdate, holdUpdates, installUpdate, startUpdateChecks, updateInfo } from './updates.ts';
 import { buildReport, myReports, replyReport, sendReport, startUsagePings } from './report.ts';
 import {
-  authenticateGuest, colorFor, isGuest, joinRoom, roomMembers, runEvent, runStarted, setPresence, shareByToken, shareFor, startShare,
+  authenticateGuest, colorFor, isGuest, isRunningIn, joinRoom, runDetach, roomMembers, runEvent, runStarted, setPresence, shareByToken, shareFor, startShare,
   stopRun, stopShare, type Guest,
 } from './rooms.ts';
 
@@ -294,6 +295,8 @@ route('DELETE', '/api/projects/:id/links/:lid', ({ auth, params }) => {
   return { ok: removeLink(params[0], params[1]) };
 });
 route('PUT', '/api/conversations/:id', ({ params, body }) => updateConversation(params[0], body) ?? notFound());
+// is an answer still being written here? (the chat asks when its live stream went quiet, so it never shows "thinking" for a finished answer)
+route('GET', '/api/conversations/:id/run', ({ params, auth }) => { guardChat(auth, params[0]); return { running: isRunningIn(params[0]) }; }, { guest: true });
 route('DELETE', '/api/conversations/:id', ({ params }) => {
   // a chat that is still answering is stopped first; a crew lead takes its helpers' chats with it
   const kids = dbAll<{ id: string }>(`SELECT id FROM conversations WHERE parent_id = ?`, params[0]).map((r) => r.id);
@@ -319,8 +322,13 @@ route('POST', '/api/chat', async ({ res, body, auth }) => {
     sse0(event, data);
     if (convId) runEvent(convId, event, data);
   };
+  // keep-alive: a long quiet step (a build, a render) must not let a tunnel or a phone close the stream as idle
+  const keepAlive = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 15_000);
   res.on('close', () => {
-    if (!res.writableFinished) abort.abort();
+    clearInterval(keepAlive);
+    // a dropped connection (a sleeping phone, a tunnel hiccup, a closed tab) is not a stop: once the chat exists the answer
+    // goes on and is saved — the others in the chat still see it, and this screen picks it up again. Stop is its own request.
+    if (!res.writableFinished) { if (!convId) abort.abort(); else runDetach(convId); }
   });
   // "3 agenci w Blenderze…" in a normal chat: this chat becomes the lead, the others start alongside
   const msg = String(body.message ?? '');
@@ -380,6 +388,7 @@ route('POST', '/api/chat', async ({ res, body, auth }) => {
       sse('error', { message: err.limit.message, code: 'limit', provider: err.provider, until: err.limit.until, alternatives });
     } else sse('error', { message: (err as Error).message });
   }
+  clearInterval(keepAlive);
   res.end();
   return SSE_HANDLED;
 }, { guest: true });
@@ -397,7 +406,7 @@ route('POST', '/api/conversations/:id/followup', ({ auth, params, body }) => {
   const author = guest ? { name, color: guest.member ? guest.member.color : colorFor(String(body?.cid ?? '') || name) } : null;
   const delivered = sendFollowUp(params[0], author ? `[${author.name}] ${text}` : text);
   if (delivered) runEvent(params[0], 'followup', { text, author, cid: typeof body?.cid === 'string' ? body.cid : '' });
-  return { delivered };
+  return { delivered, running: delivered || isRunningIn(params[0]) };
 }, { guest: true });
 
 // ---------- studio (video, motion, 3D, graphics) ----------
@@ -803,6 +812,11 @@ route('POST', '/api/wsroom/state', ({ url, body, auth }) => {
   setPresence('ws:' + p.id, String(body?.cid ?? ''), { cursor: body?.cursor ?? null });
   return { ok: true };
 }, { guest: true });
+route('GET', '/api/voiceover/voices', () => listVoices());
+// optional extensions (a private build adds its own screens' routes and tools here)
+const extMcp = new Map<string, (req: IncomingMessage, res: ServerResponse, rest: string) => unknown>();
+registerExt({ route, ownerOnly, notFound, mediaFor, loadConfig, mcp: (name, handler) => { extMcp.set(name, handler); }, fail: (status, message) => { throw new HttpError(status, message); }, holdUpdates });
+
 route('POST', '/api/room/:id/stop', ({ params, auth }) => {
   guardChat(auth, params[0]);
   return { ok: stopRun(params[0]) };
@@ -1310,6 +1324,11 @@ export function startServer(port = loadConfig().port, host = loadConfig().host) 
       if (url.pathname.startsWith('/mcp/media/')) {
         if (!isLoopback(req) || req.headers[RELAY_HEADER] || req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']) return send(res, 403, { error: 'Forbidden' });
         return handleMediaMcp(req, res, url.pathname.slice('/mcp/media/'.length));
+      }
+      const extName = /^\/mcp\/([a-z0-9-]+)\//.exec(url.pathname)?.[1];
+      if (extName && extMcp.has(extName)) {
+        if (!isLoopback(req) || req.headers[RELAY_HEADER] || req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']) return send(res, 403, { error: 'Forbidden' });
+        return extMcp.get(extName)!(req, res, url.pathname.slice(`/mcp/${extName}/`.length));
       }
       if (url.pathname.startsWith('/mcp/hands/')) {
         if (!isLoopback(req) || req.headers[RELAY_HEADER] || req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']) return send(res, 403, { error: 'Forbidden' });

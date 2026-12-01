@@ -20,6 +20,9 @@ export function useRoom(conversationId: string | null, name: string, onRun: RunH
   const pending = useRef<Presence>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [gen, setGen] = useState(0);
+  /** Drop the connection and join again: the server sends the answer as it stands now (after a stalled stream). */
+  const resync = useMemo(() => () => setGen((n) => n + 1), []);
   useEffect(() => {
     if (!conversationId) return;
     const close = connectRoom(conversationId, name, {
@@ -27,6 +30,7 @@ export function useRoom(conversationId: string | null, name: string, onRun: RunH
         setMembers(d.members);
         setStates(d.state ?? {});
         if (d.run) runRef.current({ ev: 'snapshot', cid: d.run.cid, data: d.run as RemoteRun });
+        else runRef.current({ ev: 'idle', cid: '', data: {} as RemoteRun });
       },
       members: setMembers,
       state: ({ cid, gone, ...p }) =>
@@ -44,7 +48,7 @@ export function useRoom(conversationId: string | null, name: string, onRun: RunH
       setMembers([]);
       setStates({});
     };
-  }, [conversationId, name]);
+  }, [conversationId, name, gen]);
 
   const send = useMemo(
     () => (patch: Presence) => {
@@ -62,7 +66,7 @@ export function useRoom(conversationId: string | null, name: string, onRun: RunH
   );
 
   const others = members.filter((m) => m.cid !== clientId);
-  return { members, others, states, send };
+  return { members, others, states, send, resync };
 }
 
 /** Tracks my pointer over the chat (anchored to the element under it, so it lands right on every screen size). */

@@ -4,6 +4,7 @@ import { Check, Cpu, Database, Puzzle, ExternalLink, Globe, Info, Laptop, Moon, 
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { api, forgetToken, invalidate, setCached, useData, type Device, type Status, type UsageSummary } from '../api';
+import { ConnectCard } from '../components/ConnectKey';
 import { fmtTokens } from '../components/ProviderPicker';
 import { ProviderCard, useProviders } from '../components/providers';
 import { InternetCard, ServerCard } from '../components/Internet';
@@ -228,6 +229,10 @@ function AiTab() {
     <div style={{ display: 'grid', gap: 12 }}>
       <p className="muted" style={{ margin: '0 0 6px' }}>{t('conn.explain')}</p>
       {real.map((p, i) => <ProviderCard key={p.id} p={p} index={i} />)}
+
+      <h2 className="section" style={{ marginTop: 18 }}>{t('settings.voiceTitle')}<span className="line" /></h2>
+      <p className="small muted" style={{ margin: 0 }}>{t('settings.voiceHint')}</p>
+      <ConnectCard id="elevenlabs" />
 
       <h2 className="section" style={{ marginTop: 18 }}>{t('usage.title')}<span className="line" /></h2>
       <div className="card">

@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { rand, useFormat, useTime } from './stage';
 import { at2, BoxM, deg, kitWarn, track, type Key, type V3 } from './core3d';
 import { Audit } from './audit';
+import { LookFx, LOOKS, lookShadows, RECIPES, useLook, type Look } from './look';
 
 const SKIES = {
   day: { top: '#6fb1ee', bottom: '#e3f0fb', sun: 2.6, amb: 1.0, ground: '#8fd16a', sunColor: '#fff6e6' },
@@ -27,11 +28,20 @@ const SKIES = {
   snow: { top: '#aebccb', bottom: '#eef3f8', sun: 1.5, amb: 1.3, ground: '#f2f6fa', sunColor: '#ffffff' },
   studio: { top: '#e9e4f5', bottom: '#ffffff', sun: 2, amb: 1.2, ground: '#efeaf7', sunColor: '#ffffff' },
   indoor: { top: '#d9cdbd', bottom: '#f3ece2', sun: 1.5, amb: 1.25, ground: '#cdb89c', sunColor: '#fff1dc' },
+  dark: { top: '#0b0c13', bottom: '#191b27', sun: 0.55, amb: 0.32, ground: '#15161d', sunColor: '#cdd6ff' },
   space: { top: '#02030a', bottom: '#0d1030', sun: 1.8, amb: 0.45, ground: '#3a3d55', sunColor: '#ffffff' },
 } as const;
 export type Sky = keyof typeof SKIES;
 
 export interface CamKey { t: number; pos: V3; look: V3; fov?: number }
+/**
+ * The easy camera: say WHAT to show and HOW WIDE — the camera works out where to stand, in any format.
+ * `on` = the point in the middle of the picture (a person's chest is [x, 1.2, z], a face [x, 1.65, z]).
+ * `width` = how many metres fit across the picture there (in a tall 9:16 reel the picture is 1.8 × taller than wide).
+ * `from` = the side the camera stands on, degrees: 0 front, 90 its right (+x), -90 its left, 180 behind. `up` = how high
+ * it looks from: 0 eye level, 15 a little above (the usual), 60 from high up.
+ */
+export interface Shot { t?: number; on: V3; width?: number; from?: number; up?: number; fov?: number }
 export interface Follow { path: Key[]; offset?: V3; look?: V3; y?: number }
 
 const Rig: React.FC<{ pos: V3; look: V3; fov: number }> = ({ pos, look, fov }) => {
@@ -64,12 +74,17 @@ const Sun: React.FC<{ look: V3; intensity: number; color: string; reach: number 
 };
 
 /**
- * A 3D shot. `cam`: one {pos, look} or keyframes [{t, pos, look, fov?}] (eased), or `follow` a path
+ * A 3D shot. `shot`: the easy camera — {on, width, from, up} or keyframes of them (see Shot). Or by hand: `cam`: one {pos, look} or keyframes [{t, pos, look, fov?}] (eased), or `follow` a path
  * (a chase cam: `offset` from the target, `look` ahead of it). `shake` (0–0.15) only for a real impact.
- * `sky`: day | morning | sunset | dusk | night | overcast | snow | studio | indoor | space, or [top, bottom] colours.
+ * `sky`: day | morning | sunset | dusk | night | overcast | snow | studio | indoor | dark | space, or [top, bottom] colours.
+ * `look`: standard | detailed | simple | toon | clay | pixel | noir — how everything is drawn (default: the film's meta.look).
  * `tint` washes the whole shot (e.g. "#ff6a5a" for rage). `fog` [near, far] in metres.
  */
-export const World: React.FC<{ children?: React.ReactNode; cam?: CamKey | CamKey[]; follow?: Follow; fov?: number; sky?: Sky | [string, string]; shake?: number; tint?: string; fog?: [number, number]; shadows?: boolean }> = ({ children, cam, follow, fov = 50, sky = 'day', shake = 0, tint, fog = [35, 160], shadows = true }) => {
+export const World: React.FC<{ children?: React.ReactNode; cam?: Omit<CamKey, 't'> | CamKey[]; shot?: Shot | Shot[]; follow?: Follow; fov?: number; sky?: Sky | [string, string]; shake?: number; tint?: string; fog?: [number, number]; shadows?: boolean; look?: Look }> = ({ children, cam, follow, fov = 50, sky = 'day', shake = 0, tint, fog = [35, 160], shadows: wantShadows = true, look: lookProp, shot }) => {
+  const filmLook = useLook();
+  let lk: Look = lookProp ?? filmLook;
+  if (!LOOKS.includes(lk)) { kitWarn(`World look "${String(lk)}" does not exist (available: ${LOOKS.join(', ')}). Used "standard".`); lk = 'standard'; }
+  const shadows = wantShadows && lookShadows(lk);
   const { w, h } = useFormat();
   const t = useTime();
   let s: { top: string; bottom: string; sun: number; amb: number; ground: string; sunColor: string };
@@ -83,8 +98,17 @@ export const World: React.FC<{ children?: React.ReactNode; cam?: CamKey | CamKey
     const l = follow.look ?? [0, 1, 6];
     pos = [x + o[0], (follow.y ?? 0) + o[1], z + o[2]];
     look = [x + l[0], (follow.y ?? 0) + l[1], z + l[2]];
+  } else if (shot) {
+    const keys = (Array.isArray(shot) ? shot : [shot]).map((k, i) => [k.t ?? i * 1e-3, ...k.on, k.width ?? 3, k.from ?? 0, k.up ?? 12, k.fov ?? fov]);
+    const v = track(keys, t);
+    f = v[6];
+    const half = Math.atan(Math.tan(deg(f) / 2) * (w / h)); // half of the angle the picture covers sideways
+    const dist = Math.max(0.6, v[3] / 2 / Math.tan(half));
+    const a = deg(v[4]), e = deg(Math.max(-5, Math.min(85, v[5])));
+    look = [v[0], v[1], v[2]];
+    pos = [v[0] + Math.sin(a) * Math.cos(e) * dist, v[1] + Math.sin(e) * dist, v[2] + Math.cos(a) * Math.cos(e) * dist];
   } else if (cam) {
-    const keys = Array.isArray(cam) ? cam : [{ ...cam, t: 0 }];
+    const keys: CamKey[] = Array.isArray(cam) ? cam : [{ ...cam, t: 0 }];
     const v = track(keys.map((k) => [k.t, ...k.pos, ...k.look, k.fov ?? fov]), t);
     pos = [v[0], v[1], v[2]]; look = [v[3], v[4], v[5]]; f = v[6];
   }
@@ -100,11 +124,12 @@ export const World: React.FC<{ children?: React.ReactNode; cam?: CamKey | CamKey
       <ThreeCanvas width={w} height={h} shadows={shadows ? 'soft' : false} camera={{ fov: f, near: 0.1, far: 600, position: pos }} style={{ position: 'absolute', inset: 0 }}>
         <Rig pos={pos} look={look} fov={f} />
         <fog attach="fog" args={[s.bottom, fog[0], fog[1]]} />
-        <hemisphereLight args={[s.top, s.ground, s.amb]} />
-        {shadows ? <Sun look={look} intensity={s.sun} color={s.sunColor} reach={reach} /> : <directionalLight position={[8, 14, 6]} intensity={s.sun} color={s.sunColor} />}
+        <hemisphereLight args={[s.top, s.ground, s.amb * RECIPES[lk].amb]} />
+        {shadows ? <Sun look={look} intensity={s.sun * RECIPES[lk].sun} color={s.sunColor} reach={reach} /> : <directionalLight position={[8, 14, 6]} intensity={s.sun} color={s.sunColor} />}
         <directionalLight position={[-6, 5, -8]} intensity={s.sun * 0.22} />
         {children}
         <Audit />
+        {lk !== 'standard' && <LookFx look={lk} top={s.top} bottom={s.bottom} />}
       </ThreeCanvas>
       {tint && <div style={{ position: 'absolute', inset: 0, background: tint, mixBlendMode: 'multiply', opacity: 0.55 }} />}
     </div>
@@ -247,3 +272,17 @@ export const Rain: React.FC<{ pos?: V3; count?: number; area?: number }> = ({ po
 export const Snow: React.FC<{ pos?: V3; count?: number; area?: number }> = ({ pos = [0, 0, 0], count = 140, area = 26 }) => (
   <Falling count={count} area={area} height={12} speed={0.22} drift={0.5} centre={pos} seed="sn" render={() => <mesh><sphereGeometry args={[0.07, 6, 5]} /><meshBasicMaterial color="#ffffff" /></mesh>} />
 );
+
+/**
+ * A lamp: light from a point (a desk lamp, a screen, a neon sign, a fire) or a cone (`to` = where a spotlight points).
+ * Use with sky="dark" | "night" | "indoor" for mood. `power` 1 = a room lamp, 3 = a strong stage light.
+ */
+export const Light: React.FC<{ pos?: V3; color?: string; power?: number; to?: V3; angle?: number; reach?: number; shadow?: boolean; flicker?: number }> = ({ pos = [0, 3, 2], color = '#ffd9a8', power = 1, to, angle = 35, reach = 18, shadow, flicker = 0 }) => {
+  const t = useTime();
+  const k = power * (1 + (flicker ? Math.sin(t * 23) * Math.sin(t * 7.3) * 0.25 * flicker : 0));
+  const spot = useMemo(() => { const l = new THREE.SpotLight(); l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.0008; return l; }, []);
+  if (!to) return <pointLight position={pos} color={color} intensity={k * 16} distance={reach} decay={1.6} />;
+  spot.position.set(...pos); spot.target.position.set(...to); spot.target.updateMatrixWorld();
+  spot.color.set(color); spot.intensity = k * 38; spot.distance = reach * 1.6; spot.angle = deg(angle); spot.penumbra = 0.55; spot.decay = 1.5; spot.castShadow = !!shadow;
+  return <><primitive object={spot} /><primitive object={spot.target} /></>;
+};

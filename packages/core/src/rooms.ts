@@ -182,6 +182,11 @@ export function runEvent(conversationId: string, ev: string, data: any) {
 }
 
 export const isRunningIn = (conversationId: string) => !!rooms.get(conversationId)?.run;
+/** The asker's own stream dropped: from now on the answer reaches them through the room like everyone else. */
+export function runDetach(conversationId: string) {
+  const run = rooms.get(conversationId)?.run;
+  if (run) run.cid = '';
+}
 
 /** Anyone in the room may stop the answer (it runs on the owner's computer either way). */
 export function stopRun(conversationId: string): boolean {

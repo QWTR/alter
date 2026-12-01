@@ -33,7 +33,8 @@ export interface AlterEvent {
     | 'update.available'
     | 'workspace.changed'
     | 'update.progress'
-    | 'wslog.added';
+    | 'wslog.added'
+    | `ext.${string}`;
   data: unknown;
 }
 

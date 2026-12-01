@@ -95,6 +95,9 @@ export function getDb(): DatabaseSync {
   addColumn('conversations', 'crew', 'TEXT');
   // v0.14: images/videos the AI made during an answer (absolute paths, JSON)
   addColumn('messages', 'media', 'TEXT');
+  // the model + effort picked in a chat stay with that chat (null = never picked: the device's usual choice)
+  addColumn('conversations', 'model', 'TEXT');
+  addColumn('conversations', 'effort', 'TEXT');
   return db;
 }
 

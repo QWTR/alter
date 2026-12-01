@@ -64,9 +64,12 @@ let timer: NodeJS.Timeout | null = null;
 let assets: { quick?: { url: string; size: number }; setup?: { url: string; size: number } } = {};
 
 export const updateInfo = () => info;
+let held = false;
+/** A build that is updated by hand (it carries an extension the public releases do not have). */
+export function holdUpdates() { held = true; }
 
 export async function checkUpdate(): Promise<UpdateInfo> {
-  if (info.installing) return info;
+  if (info.installing || held) return info;
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'ALTTER-updater' }, signal: AbortSignal.timeout(15_000) });
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
@@ -181,6 +184,7 @@ function writable(dir: string): boolean {
 
 /** Desktop app: download the update, close ALTTER, put the new version in place and start it again. */
 export async function installUpdate(): Promise<void> {
+  if (held) throw new Error('This build is updated by hand.');
   if (!inDesktopApp()) throw new Error('Download the new version from ' + PAGE);
   if (info.installing) return;
   // always fresh: a retry picks up release files that were replaced since the last check

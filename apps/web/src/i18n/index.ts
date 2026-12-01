@@ -40,6 +40,11 @@ export function setLang(lang: string) {
   listeners.forEach((l) => l());
 }
 
+/** More texts (a build's extra screens): merged into the dictionaries, the app's own keys win. */
+export function addStrings(more: Partial<Record<string, Record<string, string>>>) {
+  for (const [l, d] of Object.entries(more)) if (l in dicts && d) for (const [k, v] of Object.entries(d)) if (!(k in dicts[l as Lang])) (dicts[l as Lang] as Record<string, string>)[k] = v;
+}
+
 export const getLang = () => current;
 export const locale = () => LANGS.find((l) => l.id === current)!.locale;
 

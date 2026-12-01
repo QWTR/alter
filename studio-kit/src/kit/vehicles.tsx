@@ -143,7 +143,7 @@ const CarImpl: React.FC<CarProps> = (props) => {
     </group>
   );
 };
-export const Car = tagged('vehicle', (p: any) => `the ${p.kind ?? 'sedan'} car`, CarImpl);
+export const Car = tagged('vehicle', (p: any) => `the ${p.kind ?? 'sedan'} car`, CarImpl, (p: any) => ({ air: !!p.bounce || !!p.flames }));
 const PlateTex: React.FC<{ plate: string; z: number; y: number; front?: boolean }> = ({ plate, z, y, front }) => {
   const tex = useTextTexture(plate, 256, 56, '#ffffff', '#111111', '#1f4fbf');
   return <mesh position={[0, y, z]} rotation={[0, front ? 0 : Math.PI, 0]}><planeGeometry args={[0.82, 0.18]} /><meshBasicMaterial map={tex} /></mesh>;
@@ -205,7 +205,7 @@ const BoatImpl: React.FC<Placed & { kind?: 'sail' | 'motor' | 'row'; color?: str
     </group>
   );
 };
-export const Boat = tagged('vehicle', () => 'the boat', BoatImpl);
+export const Boat = tagged('vehicle', () => 'the boat', BoatImpl, { air: true });
 
 /** An airliner-style plane (give `pos[1]` for height; flies along `path`). */
 const PlaneImpl: React.FC<Placed & { color?: string; stripe?: string }> = (props) => {
@@ -226,7 +226,7 @@ const PlaneImpl: React.FC<Placed & { color?: string; stripe?: string }> = (props
     </group>
   );
 };
-export const Plane = tagged('vehicle', () => 'the plane', PlaneImpl);
+export const Plane = tagged('vehicle', () => 'the plane', PlaneImpl, { air: true });
 
 /** A helicopter (the rotor spins; give `pos[1]` for height). */
 const HelicopterImpl: React.FC<Placed & { color?: string }> = (props) => {
@@ -247,7 +247,7 @@ const HelicopterImpl: React.FC<Placed & { color?: string }> = (props) => {
     </group>
   );
 };
-export const Helicopter = tagged('vehicle', () => 'the helicopter', HelicopterImpl);
+export const Helicopter = tagged('vehicle', () => 'the helicopter', HelicopterImpl, { air: true });
 
 /** A rocket. `launch` = the second it takes off (flames, smoke, then it rises). */
 const RocketImpl: React.FC<Placed & { color?: string; accent?: string; launch?: number }> = (props) => {
@@ -269,7 +269,7 @@ const RocketImpl: React.FC<Placed & { color?: string; accent?: string; launch?: 
     </group>
   );
 };
-export const Rocket = tagged('vehicle', () => 'the rocket', RocketImpl);
+export const Rocket = tagged('vehicle', () => 'the rocket', RocketImpl, { air: true });
 
 /** A flying saucer (hovers, lights blink; `beam` shines a light cone down). */
 const UfoImpl: React.FC<Placed & { color?: string; beam?: boolean }> = (props) => {
@@ -286,7 +286,7 @@ const UfoImpl: React.FC<Placed & { color?: string; beam?: boolean }> = (props) =
     </group>
   );
 };
-export const Ufo = tagged('vehicle', () => 'the UFO', UfoImpl);
+export const Ufo = tagged('vehicle', () => 'the UFO', UfoImpl, { air: true });
 
 /** A train: a locomotive and `cars` wagons, on its own track along the path. */
 const TrainImpl: React.FC<Placed & { color?: string; cars?: number }> = (props) => {
@@ -332,4 +332,4 @@ const AirBalloonImpl: React.FC<Placed & { color?: string; color2?: string }> = (
     </group>
   );
 };
-export const AirBalloon = tagged('vehicle', () => 'the hot-air balloon', AirBalloonImpl);
+export const AirBalloon = tagged('vehicle', () => 'the hot-air balloon', AirBalloonImpl, { air: true });

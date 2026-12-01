@@ -52,6 +52,44 @@ export function travelled(path: Key[], t: number): number {
   return d;
 }
 export const deg = (d: number) => (d * Math.PI) / 180;
+/**
+ * Where a moving thing points: the direction it really travels over the next moments, so it turns through a corner
+ * instead of snapping round, and it never points backwards. Standing still keeps the last direction.
+ */
+export function steer(path: Key[], t: number, fallback = 0): number {
+  const w = 0.28;
+  const a = at2(path, t - w), b = at2(path, t + w);
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  if (Math.hypot(dx, dz) > 0.02) return Math.atan2(dx, dz);
+  return heading(path, t, fallback);
+}
+
+// what each kind of thing can do: [top speed m/s, what to call it]
+const SPEED: Record<string, [number, string]> = {
+  person: [9, 'a walk is about 1.4 m/s, a run 4–7'],
+  animal: [22, 'a dog runs about 8 m/s'],
+  vehicle: [75, 'a car in town does about 14 m/s (50 km/h), on a motorway 33'],
+};
+/** Looks at a path once: time must go forward, nothing teleports, a vehicle cannot turn back on the spot. */
+function checkPath(kind: string, label: string, path: Key[]) {
+  const lim = SPEED[kind];
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i], b = path[i + 1];
+    const dt = b[0] - a[0], dist = Math.hypot(b[1] - a[1], b[2] - a[2]);
+    if (dt <= 0) { kitWarn(`PATH: ${label}: point ${i + 2} of its path has time ${b[0]} s, not later than the point before (${a[0]} s). Times in a path must grow: [[t, x, z], …].`); return; }
+    if (lim && dist / dt > lim[0]) kitWarn(`PATH: ${label} moves ${dist.toFixed(1)} m in ${dt.toFixed(1)} s = ${(dist / dt).toFixed(0)} m/s between [${a[1]}, ${a[2]}] and [${b[1]}, ${b[2]}] — far too fast (${lim[1]}). Give it more time or a shorter way.`);
+    if (kind === 'vehicle' && i > 0) {
+      const p = path[i - 1];
+      const ux = a[1] - p[1], uz = a[2] - p[2], vx = b[1] - a[1], vz = b[2] - a[2];
+      const lu = Math.hypot(ux, uz), lv = Math.hypot(vx, vz);
+      if (lu > 0.5 && lv > 0.5) {
+        const turn = Math.acos(Math.max(-1, Math.min(1, (ux * vx + uz * vz) / (lu * lv)))) * 180 / Math.PI;
+        if (turn > 115) kitWarn(`PATH: ${label} turns ${turn.toFixed(0)}° on the spot at [${a[1]}, ${a[2]}] (${a[0]} s) — a vehicle cannot drive back the way it came without turning round. Add 2–3 points that make a curve, or let it stop there.`);
+      }
+    }
+  }
+}
+const checkedPaths = new Set<string>();
 
 export interface Placed { pos?: V3; path?: Key[]; face?: number; scale?: number; at?: number; /** a name for warnings ("Ola", "the red car") */ name?: string }
 
@@ -67,6 +105,10 @@ export interface KitTag {
   body?: V3;
   /** sitting / lying: may touch chairs, sofas, beds */
   soft?: boolean;
+  /** flies, floats or jumps: it may be off the ground with nothing under it */
+  air?: boolean;
+  /** a flat thing that must be seen whole (a Panel, big text): its [width, height] around its own centre */
+  fit?: [number, number];
 }
 /** Everything inside a Scenery is "fixed": the set's own furniture may touch, characters may not walk into it. */
 export const FixedCtx = React.createContext(false);
@@ -74,11 +116,16 @@ export const FixedCtx = React.createContext(false);
 export function useKitTag(kind: KitKind, props: Placed, label: string, extra?: Partial<KitTag>): { kit: KitTag } {
   const fixed = React.useContext(FixedCtx);
   const { p, r, moving } = usePlace(props);
+  const name = props.name ? `${label} "${props.name}"` : label;
+  if (props.path?.length) {
+    const key = kind + name + JSON.stringify(props.path);
+    if (!checkedPaths.has(key)) { checkedPaths.add(key); checkPath(extra?.air ? 'air' : kind, name, props.path); }
+  }
   return { kit: { kind, label: props.name ? `${label} "${props.name}"` : label, pos: p, yaw: r, moving: !!props.path?.length || moving, fixed, ...extra } };
 }
 /** Wraps a placed kit component so the scene check sees it (vehicles, animals). */
-export function tagged<P extends Placed>(kind: KitKind, label: (p: P) => string, Comp: React.FC<P>): React.FC<P> {
-  const T: React.FC<P> = (p) => <group userData={useKitTag(kind, p, label(p))}><Comp {...p} /></group>;
+export function tagged<P extends Placed>(kind: KitKind, label: (p: P) => string, Comp: React.FC<P>, extra?: Partial<KitTag> | ((p: P) => Partial<KitTag>)): React.FC<P> {
+  const T: React.FC<P> = (p) => <group userData={useKitTag(kind, p, label(p), typeof extra === 'function' ? extra(p) : extra)}><Comp {...p} /></group>;
   T.displayName = Comp.displayName ?? 'Tagged';
   return T;
 }
@@ -88,7 +135,7 @@ export function usePlace({ pos = [0, 0, 0], path, face }: Placed) {
   if (!path?.length) return { p: pos, r: deg(face ?? 0), d: 0, moving: false, t };
   const [x, z] = at2(path, t);
   const moving = t > path[0][0] && t < path[path.length - 1][0];
-  return { p: [x, pos[1], z] as V3, r: face !== undefined && !moving ? deg(face) : heading(path, t, deg(face ?? 0)), d: travelled(path, t), moving, t };
+  return { p: [x, pos[1], z] as V3, r: face !== undefined && !moving ? deg(face) : steer(path, t, deg(face ?? 0)), d: travelled(path, t), moving, t };
 }
 
 /** Pops in with a little bounce at `at` (seconds). */
@@ -272,7 +319,7 @@ export interface ModelProps extends Placed {
 export const Model: React.FC<ModelProps> = (props) => {
   const { children, spin = 0, bob = 0, hop, sway = 0, tilt = 0, pulse = 0, shadow = 0.6, scale = 1, at, kitLabel = 'a Model you built', kitKind = 'model' } = props;
   const { p, r, t } = usePlace(props);
-  const tag = useKitTag(kitKind, props, kitLabel);
+  const tag = useKitTag(kitKind, props, kitLabel, { air: !!(bob || hop || spin) || p[1] > 2.2 });
   const k = at === undefined ? 1 : popIn(t, at);
   if (k <= 0) return null;
   const hopH = hop ? Math.abs(Math.sin(t * 6)) * (typeof hop === 'number' ? hop : 0.5) : 0;

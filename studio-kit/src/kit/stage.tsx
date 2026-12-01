@@ -1,12 +1,13 @@
 // Stage: format, theme, fonts and timing shared by every kit component.
 import React, { createContext, useContext } from 'react';
-import { AbsoluteFill, continueRender, delayRender, Easing, interpolate, random, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, continueRender, delayRender, Easing, getInputProps, interpolate, random, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadFont as loadInter } from '@remotion/google-fonts/Inter';
 import { loadFont as loadSpace } from '@remotion/google-fonts/SpaceGrotesk';
 import { loadFont as loadPlayfair } from '@remotion/google-fonts/PlayfairDisplay';
 import { loadFont as loadBebas } from '@remotion/google-fonts/BebasNeue';
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
 import { loadFont as loadSyne } from '@remotion/google-fonts/Syne';
+import { LookCtx, LOOKS, type Look } from './look';
 
 export const FORMATS = {
   reel: [1080, 1920],
@@ -96,6 +97,8 @@ export interface Meta {
   /** A single image (poster, thumbnail, post) instead of a video. */
   still?: boolean;
   grain?: boolean;
+  /** how every 3D World in the film is drawn: standard | detailed | simple | toon | clay | pixel | noir */
+  look?: Look;
 }
 
 export const sizeOf = (m: Meta): [number, number] => (m.width && m.height ? [m.width, m.height] : [...(FORMATS[m.format ?? 'reel'] ?? FORMATS.reel)] as [number, number]);
@@ -131,6 +134,33 @@ export const ramp = (t: number, a: number, b: number, e: (x: number) => number =
 export const mix = (a: number, b: number, p: number) => a + (b - a) * p;
 export const rand = (seed: string | number) => random(String(seed));
 
+/** How light a colour is, 0–1 (hex or rgb(); anything else counts as light). */
+export function lightness(color: string): number {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})/i.exec(color.trim());
+  let r = 255, g = 255, b = 255;
+  if (hex) {
+    const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1];
+    r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16);
+  } else {
+    const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(color);
+    if (m) { r = +m[1]; g = +m[2]; b = +m[3]; }
+  }
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+/**
+ * An edge around text so it reads on ANY picture: light text gets a dark edge, dark text a light one (white words on a
+ * white wall stay readable). `size` = the font size in px.
+ */
+export function outline(color: string, size: number, strength = 1): React.CSSProperties {
+  const dark = lightness(color) > 0.5;
+  const w = Math.max(2, size * 0.11 * strength);
+  return {
+    WebkitTextStroke: `${w}px ${dark ? '#0b0b12' : '#ffffff'}`,
+    paintOrder: 'stroke fill',
+    textShadow: `0 ${size * 0.04}px ${size * 0.12}px rgba(${dark ? '0,0,0' : '255,255,255'},.45)`,
+  };
+}
+
 /** A file for the video: URL, or a path on disk (render.mjs copies it in). */
 export function media(src: string): string {
   if (/^(https?:|data:|blob:)/.test(src)) return src;
@@ -141,13 +171,25 @@ export const Stage: React.FC<{ meta: Meta; children: React.ReactNode }> = ({ met
   const base = THEMES[meta.theme ?? 'midnight'] ?? THEMES.midnight;
   const theme = { ...base, ...meta.brand };
   return (
-    <ThemeCtx.Provider value={theme}>
+    <LookCtx.Provider value={FORCED_LOOK && LOOKS.includes(FORCED_LOOK) ? FORCED_LOOK : meta.look && LOOKS.includes(meta.look) ? meta.look : 'standard'}><ThemeCtx.Provider value={theme}>
       <AbsoluteFill style={{ background: theme.bg, color: theme.ink, fontFamily: font(theme.body), overflow: 'hidden' }}>
         {children}
         {meta.grain === true && <Grain amount={0.035} />}
+        {CHECK && <TimeStamp />}
       </AbsoluteFill>
-    </ThemeCtx.Provider>
+    </ThemeCtx.Provider></LookCtx.Provider>
   );
+};
+
+// render.mjs --check: every frame carries its time, so the sheet of frames can be read
+const CHECK = (() => { try { return !!(getInputProps() as any)?.check; } catch { return false; } })();
+/** The look asked for on the command line (render.mjs --look toon): wins over meta.look. */
+const FORCED_LOOK = (() => { try { return (getInputProps() as any)?.look as Look | undefined; } catch { return undefined; } })();
+const TimeStamp: React.FC = () => {
+  const f = useCurrentFrame();
+  const { fps, width } = useVideoConfig();
+  const k = width / 1080;
+  return <div style={{ position: 'absolute', left: 24 * k, top: 24 * k, padding: `${6 * k}px ${22 * k}px`, borderRadius: 16 * k, background: '#000', color: '#ffe600', font: `800 ${92 * k}px Arial, sans-serif`, zIndex: 99 }}>{(f / fps).toFixed(1)}s</div>;
 };
 
 /** Film grain + soft vignette: makes flat digital colour look filmed. */
