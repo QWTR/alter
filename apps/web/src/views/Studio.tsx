@@ -485,7 +485,7 @@ function BrandCard({ brand }: { brand: Brand }) {
         </div>
         <Field label={t('studio.look3d')}>
           <select className="select" value={b.look3d ?? ''} onChange={(e) => setB({ ...b, look3d: e.target.value })}>
-            {(['', 'standard', 'detailed', 'clay', 'toon', 'simple', 'pixel', 'noir'] as const).map((v) => <option key={v} value={v}>{t(`studio.look3d.${v || 'auto'}` as Key)}</option>)}
+            {(['', 'cartoon', 'comic', 'paper', 'sketch', 'standard', 'detailed', 'clay', 'toon', 'simple', 'pixel', 'noir'] as const).map((v) => <option key={v} value={v}>{t(`studio.look3d.${v || 'auto'}` as Key)}</option>)}
           </select>
         </Field>
         <Field label={t('studio.audience')}>

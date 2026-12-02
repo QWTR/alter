@@ -3,6 +3,9 @@
 //   simple   — flat colours, no shading detail (goofy)    toon     — cartoon: cel shading with ink outlines
 //   clay     — soft matte toy / plasticine world          pixel    — chunky retro pixels
 //   noir     — black and white, hard contrast
+// Drawn looks — the people are hand-drawn 2D cartoon figures standing in the 3D world:
+//   cartoon  — doodle people (white round heads, stick legs) in a film-lit 3D world     comic — colour figures, ink outlines everywhere
+//   paper    — colour cut-out figures in a flat world                                    sketch — black and white pencil world
 // Set it for the whole film in meta ({ look: 'toon' }) or for one shot (<World look="toon">).
 //
 // How: right before a frame is drawn every model's material is swapped for the look's own version (same colour,
@@ -19,11 +22,13 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RenderPixelatedPass } from 'three/examples/jsm/postprocessing/RenderPixelatedPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-export const LOOKS = ['standard', 'detailed', 'simple', 'toon', 'clay', 'pixel', 'noir'] as const;
+export const LOOKS = ['standard', 'detailed', 'simple', 'toon', 'clay', 'pixel', 'noir', 'cartoon', 'comic', 'paper', 'sketch'] as const;
 export type Look = (typeof LOOKS)[number];
 /** The film's look (meta.look); a World can override it. */
 export const LookCtx = createContext<Look>('standard');
 export const useLook = () => useContext(LookCtx);
+/** How bright the shot is (a colour): drawn 2D people are tinted with it, so they sit in a night scene without glowing. */
+export const ShadeCtx = createContext('#ffffff');
 
 interface Recipe {
   /** which material every model gets */
@@ -41,6 +46,14 @@ interface Recipe {
   saturation: number; contrast: number; vignette: number;
   /** the light: how much fill (amb) and how strong the sun, against the sky's own values */
   amb: number; sun: number;
+  /** people are hand-drawn 2D figures standing in the 3D world (drawn.tsx) */
+  cast?: 'drawn';
+  /** drawn people: white doodle heads and hands, or their skin colour */
+  heads?: 'white' | 'skin';
+  /** drawn people: thin ink stick legs, or coloured trousers */
+  limbs?: 'stick' | 'tube';
+  /** drawn people: a white paper edge around the figure, like a sticker */
+  sticker?: boolean;
 }
 export const RECIPES: Record<Look, Recipe> = {
   standard: { mat: 'keep', ao: 0, bloom: 0, ink: 0, env: 0, pixel: 0, saturation: 1, contrast: 1, vignette: 0, amb: 1, sun: 1 },
@@ -49,6 +62,10 @@ export const RECIPES: Record<Look, Recipe> = {
   toon: { mat: 'toon', ao: 0, bloom: 0, ink: 3.2, env: 0, pixel: 0, saturation: 1.18, contrast: 1.04, vignette: 0.12, amb: 0.85, sun: 1.15 },
   clay: { mat: 'clay', ao: 1.2, bloom: 0.15, ink: 0, env: 0.1, pixel: 0, saturation: 1.16, contrast: 1.04, vignette: 0.22, amb: 0.6, sun: 1.35 },
   pixel: { mat: 'flat', ao: 0, bloom: 0, ink: 0, env: 0, pixel: 6, saturation: 1.15, contrast: 1.05, vignette: 0, amb: 1, sun: 1 },
+  cartoon: { mat: 'keep', ao: 0.9, bloom: 0.18, ink: 0, env: 0, pixel: 0, saturation: 1.14, contrast: 1.05, vignette: 0.22, amb: 0.72, sun: 1.25, cast: 'drawn', heads: 'white', limbs: 'stick' },
+  comic: { mat: 'toon', ao: 0, bloom: 0, ink: 3.4, env: 0, pixel: 0, saturation: 1.22, contrast: 1.06, vignette: 0.1, amb: 0.85, sun: 1.15, cast: 'drawn', heads: 'skin', limbs: 'tube' },
+  paper: { mat: 'flat', ao: 0, bloom: 0, ink: 0, env: 0, pixel: 0, saturation: 1.08, contrast: 1, vignette: 0.08, amb: 1.1, sun: 0.85, cast: 'drawn', heads: 'skin', limbs: 'tube', sticker: true },
+  sketch: { mat: 'flat', ao: 0, bloom: 0, ink: 2.6, env: 0, pixel: 0, saturation: 0, contrast: 1.18, vignette: 0.1, amb: 1.25, sun: 0.7, cast: 'drawn', heads: 'white', limbs: 'stick' },
   noir: { mat: 'keep', ao: 1, bloom: 0.2, ink: 0, env: 0.1, pixel: 0, saturation: 0, contrast: 1.4, vignette: 0.42, amb: 0.4, sun: 1.6 },
 };
 /** Looks that keep real sun shadows (the flat ones draw only the soft blob under things). */
@@ -214,6 +231,16 @@ function build(look: Look, gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
 
   const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
   const hidden: THREE.Object3D[] = [];
+  // drawn 2D figures (drawn.tsx) are flat cut-outs: in the outline / contact-shadow buffer they count as their own
+  // shape, so lines of things behind them are never drawn across them
+  const drawn: THREE.Mesh[] = [];
+  const others: THREE.Object3D[] = [];
+  const cutout = new THREE.ShaderMaterial({
+    uniforms: { map: { value: null } }, side: THREE.DoubleSide,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { if (texture2D(map, vUv).a < 0.5) discard; gl_FragColor = vec4(0.5, 0.5, 1.0, 1.0); }',
+  });
+  disposables.push(cutout);
   const frame = () => {
     const cam = camera as THREE.PerspectiveCamera;
     const bg = scene.background, en = scene.environment, ei = scene.environmentIntensity;
@@ -238,6 +265,7 @@ function build(look: Look, gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || !mesh.visible) return;
+        if (mesh.userData.drawn) { mesh.visible = false; drawn.push(mesh); return; }
         const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material | undefined;
         if (m && ((m.transparent && (m.opacity < 0.6 || (m as any).map)) || m.alphaTest > 0 || m.depthWrite === false)) { mesh.visible = false; hidden.push(mesh); }
       });
@@ -249,6 +277,24 @@ function build(look: Look, gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
       gl.setClearColor(0x8080ff, 1);
       gl.clear();
       gl.render(scene, camera);
+      if (drawn.length) {
+        // only the figures, each with its own drawing as the cut-out
+        scene.overrideMaterial = null;
+        scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.visible) { o.visible = false; others.push(o); } });
+        const auto = gl.autoClear;
+        gl.autoClear = false;
+        for (const mesh of drawn) {
+          const own = mesh.material as THREE.MeshBasicMaterial;
+          cutout.uniforms.map.value = own.map;
+          mesh.material = cutout; mesh.visible = true;
+          gl.render(scene, camera);
+          mesh.material = own; mesh.visible = false;
+        }
+        gl.autoClear = auto;
+        for (const o of others) o.visible = true;
+        for (const mesh of drawn) mesh.visible = true;
+        others.length = 0; drawn.length = 0;
+      }
       gl.setRenderTarget(target);
       gl.setClearColor(0x000000, 0);
       scene.overrideMaterial = over;

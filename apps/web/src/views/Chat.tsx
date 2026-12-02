@@ -975,7 +975,7 @@ export function ChatView() {
                     )}
                     <AnimatePresence>{live.progress && !live.done && <ProgressBar key="p" p={live.progress} />}</AnimatePresence>
                     {live.text || live.followUps?.length ? (
-                      <LiveAnswer text={live.text} followUps={live.followUps ?? []} onSendNow={!live.done ? sendNow : undefined} />
+                      <LiveAnswer text={live.text} followUps={live.followUps ?? []} />
                     ) : live.done ? null : <span className="typing-dots"><i /><i /><i /></span>}
                   </div>
                 </motion.div>
@@ -1319,7 +1319,8 @@ function MsgActions({ text, onRetry, onEdit }: { text: string; onRetry?: () => v
 }
 
 /** The streaming answer with the messages sent mid-answer shown where they arrived. */
-function LiveAnswer({ text, followUps, onSendNow }: { text: string; followUps: { text: string; at: number; author?: Author | null }[]; onSendNow?: (text: string) => void }) {
+// A message the AI already took in has no "send now": that would stop the answer and send the same words again.
+function LiveAnswer({ text, followUps }: { text: string; followUps: { text: string; at: number; author?: Author | null }[] }) {
   const t = useT();
   const parts: ({ kind: 'text'; text: string } | { kind: 'follow'; text: string; author?: Author | null })[] = [];
   let cut = 0;
@@ -1340,9 +1341,6 @@ function LiveAnswer({ text, followUps, onSendNow }: { text: string; followUps: {
             <CornerDownRight size={14} />
             <span className="followup-label">{p.author ? p.author.name : t('chat.followup')}</span>
             <span className="followup-text">{p.text}</span>
-            {onSendNow && !p.author && (
-              <button type="button" className="queued-now" title={t('chat.sendNowHint')} onClick={() => onSendNow(p.text)}><ArrowUp size={12} />{t('chat.sendNow')}</button>
-            )}
           </motion.div>
         ),
       )}

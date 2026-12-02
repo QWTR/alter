@@ -8,6 +8,8 @@ export { Part, Model, track, kitWarn, type V3, type Key, type Shape, type PartPr
 export * from './world';
 export { LOOKS, type Look } from './look';
 export { Person, Crowd, shade, type PersonProps } from './people';
+export { DrawnPerson } from './drawn';
+export { DrawnAnimal } from './drawn-animals';
 export { Animal, Bird, ANIMALS, type AnimalProps } from './animals';
 export * from './vehicles';
 export * from './places';

@@ -97,7 +97,7 @@ export interface Meta {
   /** A single image (poster, thumbnail, post) instead of a video. */
   still?: boolean;
   grain?: boolean;
-  /** how every 3D World in the film is drawn: standard | detailed | simple | toon | clay | pixel | noir */
+  /** how every 3D World in the film is drawn: standard | detailed | simple | toon | clay | pixel | noir | cartoon | comic | paper | sketch (drawn 2D people) */
   look?: Look;
 }
 

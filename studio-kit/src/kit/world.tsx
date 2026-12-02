@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { rand, useFormat, useTime } from './stage';
 import { at2, BoxM, deg, kitWarn, track, type Key, type V3 } from './core3d';
 import { Audit } from './audit';
-import { LookFx, LOOKS, lookShadows, RECIPES, useLook, type Look } from './look';
+import { LookCtx, ShadeCtx, LookFx, LOOKS, lookShadows, RECIPES, useLook, type Look } from './look';
 
 const SKIES = {
   day: { top: '#6fb1ee', bottom: '#e3f0fb', sun: 2.6, amb: 1.0, ground: '#8fd16a', sunColor: '#fff6e6' },
@@ -32,6 +32,13 @@ const SKIES = {
   space: { top: '#02030a', bottom: '#0d1030', sun: 1.8, amb: 0.45, ground: '#3a3d55', sunColor: '#ffffff' },
 } as const;
 export type Sky = keyof typeof SKIES;
+
+/** The tint of flat drawn figures under a sky: full colour by day, dimmer and a little coloured at night. */
+function shadeOf(s: { sun: number; amb: number; sunColor: string }): string {
+  const level = Math.min(1, 0.68 + 0.32 * Math.min(1, s.amb * 0.6 + s.sun * 0.25));
+  const c = new THREE.Color('#ffffff').lerp(new THREE.Color(s.sunColor), (1 - level) * 0.9).multiplyScalar(level);
+  return '#' + c.getHexString();
+}
 
 export interface CamKey { t: number; pos: V3; look: V3; fov?: number }
 /**
@@ -77,7 +84,7 @@ const Sun: React.FC<{ look: V3; intensity: number; color: string; reach: number 
  * A 3D shot. `shot`: the easy camera — {on, width, from, up} or keyframes of them (see Shot). Or by hand: `cam`: one {pos, look} or keyframes [{t, pos, look, fov?}] (eased), or `follow` a path
  * (a chase cam: `offset` from the target, `look` ahead of it). `shake` (0–0.15) only for a real impact.
  * `sky`: day | morning | sunset | dusk | night | overcast | snow | studio | indoor | dark | space, or [top, bottom] colours.
- * `look`: standard | detailed | simple | toon | clay | pixel | noir — how everything is drawn (default: the film's meta.look).
+ * `look`: standard | detailed | simple | toon | clay | pixel | noir | cartoon | comic | paper | sketch (the last four: people are hand-drawn 2D figures) — how everything is drawn (default: the film's meta.look).
  * `tint` washes the whole shot (e.g. "#ff6a5a" for rage). `fog` [near, far] in metres.
  */
 export const World: React.FC<{ children?: React.ReactNode; cam?: Omit<CamKey, 't'> | CamKey[]; shot?: Shot | Shot[]; follow?: Follow; fov?: number; sky?: Sky | [string, string]; shake?: number; tint?: string; fog?: [number, number]; shadows?: boolean; look?: Look }> = ({ children, cam, follow, fov = 50, sky = 'day', shake = 0, tint, fog = [35, 160], shadows: wantShadows = true, look: lookProp, shot }) => {
@@ -127,7 +134,7 @@ export const World: React.FC<{ children?: React.ReactNode; cam?: Omit<CamKey, 't
         <hemisphereLight args={[s.top, s.ground, s.amb * RECIPES[lk].amb]} />
         {shadows ? <Sun look={look} intensity={s.sun * RECIPES[lk].sun} color={s.sunColor} reach={reach} /> : <directionalLight position={[8, 14, 6]} intensity={s.sun} color={s.sunColor} />}
         <directionalLight position={[-6, 5, -8]} intensity={s.sun * 0.22} />
-        {children}
+        <LookCtx.Provider value={lk}><ShadeCtx.Provider value={shadeOf(s)}>{children}</ShadeCtx.Provider></LookCtx.Provider>
         <Audit />
         {lk !== 'standard' && <LookFx look={lk} top={s.top} bottom={s.bottom} />}
       </ThreeCanvas>

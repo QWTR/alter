@@ -69,7 +69,10 @@ function bodyBox(obj: THREE.Object3D, tag: KitTag): Box | null {
     const mat = mesh.material as THREE.Material;
     if (mat && (mat.transparent && (mat as any).opacity < 0.5 || mat.depthWrite === false)) return; // shadows, glass, glows
     if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    tmp.copy(mesh.geometry.boundingBox!).applyMatrix4(m.multiplyMatrices(inv, mesh.matrixWorld));
+    // a drawn 2D figure: only the part of its sheet the figure fills counts (the rest is empty paper)
+    const cut = mesh.userData.cut as number[] | undefined;
+    if (cut) tmp.set(new THREE.Vector3(cut[0], cut[1], -0.12), new THREE.Vector3(cut[2], cut[3], 0.12)).applyMatrix4(m.multiplyMatrices(inv, mesh.matrixWorld));
+    else tmp.copy(mesh.geometry.boundingBox!).applyMatrix4(m.multiplyMatrices(inv, mesh.matrixWorld));
     box.union(tmp);
   });
   return box.isEmpty() ? null : obb(world, box);

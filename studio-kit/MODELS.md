@@ -18,14 +18,21 @@ Everything you want seen must be inside `width`: things at x = -1.5 and x = 1.5 
 `export const meta = { …, look: 'toon' }` (or one shot: `<World look="toon">`). The scene file stays the same.
 | look | what it is | use it for |
 |---|---|---|
+| `cartoon` | **drawn people**: hand-drawn 2D doodle figures (white round heads, stick legs) standing in a film-lit 3D world | "kreskówka", "rysunkowa", stories, comedy — the viral drawn-people reels |
+| `comic` | drawn people in colour + ink outlines on the whole world | "komiks", loud comedy |
+| `paper` | drawn people as paper cut-outs with a white sticker edge, flat world | "wycinanka", kids, simple explainers |
+| `sketch` | drawn people, everything black and white | "szkic", serious or ironic stories |
 | `standard` | clean, bright, simple light (default, fastest) | everyday stories |
 | `detailed` | film light: soft contact shadows, reflections, glow, a dark frame | "detailed", "cinematic", product / tech reels |
 | `clay` | soft matte toy world, warm and deep | blocky mascots, cosy explainers |
-| `toon` | cartoon: flat shading with ink outlines | "cartoon", "kreskówka", comedy |
+| `toon` | 3D toy figures with flat shading and ink outlines | "toon 3D" |
 | `simple` | flat colours, no shadows — silly on purpose | "simple", "dumb", meme reels |
 | `pixel` | chunky retro pixels | retro / game jokes |
 | `noir` | black and white, hard contrast | drama, detective parody |
-If the user named a look, use it. If not, pick by the topic and say which one you used and which others exist.
+In the four drawn looks you still write `<Person …>` and `<Crowd>` exactly as always (same props, poses, moods, paths, throws): they
+are drawn in 2D by themselves, always turned to the camera, with real shadows. Every `<Animal>` is drawn in 2D too. Vehicles and things stay 3D.
+Extra for people in every look: `scarf="#f2c230"`. Drawn people read best with strong plain colours and a hat or scarf each.
+If the user named a look, use it. If not, show the ready picture `looks/sheet-pl.jpg` (or `sheet-en.jpg`) from the kit folder and ask.
 Compare without editing the file: `--at 2 --format jpg --draft --look toon`.
 **Mood light** (dark tech reels): `sky="dark"` + lamps: `<Light pos={[-2.5, 3.5, 3]} to={[0, 0.6, 0]} color="#ffd2b0" power={2} shadow />`
 (a spotlight aimed at `to`) and `<Light pos={[2.5, 2, -2]} color="#ff5a3c" power={1.2} />` (a coloured glow from behind). 1–3 lamps.

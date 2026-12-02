@@ -3,6 +3,7 @@
 import React from 'react';
 import * as THREE from 'three';
 import { rand } from './stage';
+import { RECIPES, useLook } from './look';
 import { Blob, deg, kitWarn, P, pick, popIn, useKitTag, usePlace, useTextTexture, type Placed, type V3 } from './core3d';
 
 /** A darker / lighter version of a colour (k < 1 darker, > 1 lighter). */
@@ -13,14 +14,14 @@ export function shade(hex: string, k: number): string {
   return '#' + c.getHexString();
 }
 
-const MOODS = ['flat', 'smile', 'laugh', 'sad', 'shout', 'angry', 'surprised', 'sleep', 'love'] as const;
-const POSES = ['stand', 'sit', 'lie', 'cheer', 'point', 'think', 'phone', 'text', 'carry', 'shrug', 'facepalm', 'dance', 'hips', 'throw'] as const;
-const HAIRS = ['short', 'long', 'bun', 'ponytail', 'curly', 'bald', 'mohawk', 'bob'] as const;
-const HATS = ['none', 'hair', 'cap', 'helmet', 'beanie', 'tophat', 'chef', 'crown', 'cowboy', 'party', 'hardhat', 'headphones'] as const;
-const OUTFITS = ['tshirt', 'hoodie', 'suit', 'dress', 'apron', 'coat', 'vest', 'uniform', 'tank'] as const;
-const HOLDS = ['none', 'phone', 'cup', 'bag', 'briefcase', 'book', 'flowers', 'box', 'umbrella', 'mic', 'sign', 'balloon', 'bottle', 'pizza', 'money', 'laptop', 'ball', 'rock', 'snowball', 'paper'] as const;
+export const MOODS = ['flat', 'smile', 'laugh', 'sad', 'shout', 'angry', 'surprised', 'sleep', 'love'] as const;
+export const POSES = ['stand', 'sit', 'lie', 'cheer', 'point', 'think', 'phone', 'text', 'carry', 'shrug', 'facepalm', 'dance', 'hips', 'throw'] as const;
+export const HAIRS = ['short', 'long', 'bun', 'ponytail', 'curly', 'bald', 'mohawk', 'bob'] as const;
+export const HATS = ['none', 'hair', 'cap', 'helmet', 'beanie', 'tophat', 'chef', 'crown', 'cowboy', 'party', 'hardhat', 'headphones'] as const;
+export const OUTFITS = ['tshirt', 'hoodie', 'suit', 'dress', 'apron', 'coat', 'vest', 'uniform', 'tank'] as const;
+export const HOLDS = ['none', 'phone', 'cup', 'bag', 'briefcase', 'book', 'flowers', 'box', 'umbrella', 'mic', 'sign', 'balloon', 'bottle', 'pizza', 'money', 'laptop', 'ball', 'rock', 'snowball', 'paper'] as const;
 /** What can be thrown (it leaves the hand and flies). */
-const THROWABLE = ['ball', 'rock', 'snowball', 'paper', 'phone', 'cup', 'bottle', 'book', 'pizza', 'money', 'flowers', 'mic'] as const;
+export const THROWABLE = ['ball', 'rock', 'snowball', 'paper', 'phone', 'cup', 'bottle', 'book', 'pizza', 'money', 'flowers', 'mic'] as const;
 
 export interface PersonProps extends Placed {
   skin?: string; shirt?: string; pants?: string; hair?: string; shoes?: string;
@@ -59,6 +60,8 @@ export interface PersonProps extends Placed {
   throwTo?: V3;
   /** what is thrown: ball | rock | snowball | paper | phone | cup | bottle | book | pizza | money | flowers | mic (default: what `hold` is, else ball) */
   throwItem?: string;
+  /** a scarf in this colour */
+  scarf?: string;
 }
 
 const HeldSign: React.FC<{ text: string; color: string }> = ({ text, color }) => {
@@ -127,7 +130,7 @@ function throwArm(u: number, i: number): Arm | null {
 }
 const throwLean = (u: number) => (u < -0.6 ? 0 : u < -0.15 ? -0.12 * smooth((u + 0.6) / 0.45) : u < 0.25 ? -0.12 + 0.4 * smooth((u + 0.15) / 0.4) : u < 0.8 ? 0.28 * (1 - smooth((u - 0.25) / 0.55)) : 0);
 /** Where the hand lets go, in the world (the arm at RELEASE). */
-function releasePoint(p: V3, r: number, all: number, height: number, build: number): V3 {
+export function releasePoint(p: V3, r: number, all: number, height: number, build: number): V3 {
   const m = new THREE.Matrix4().makeTranslation(p[0], p[1], p[2])
     .multiply(new THREE.Matrix4().makeRotationY(r))
     .multiply(new THREE.Matrix4().makeScale(all, all * height, all))
@@ -139,7 +142,7 @@ function releasePoint(p: V3, r: number, all: number, height: number, build: numb
   return [v.x, v.y, v.z];
 }
 /** The thrown thing: out of the hand on an arc, spinning, then it rests where it landed. */
-const Flight: React.FC<{ kind: (typeof HOLDS)[number]; color: string; t: number; at: number; from: V3; to: V3; origin: V3 }> = ({ kind, color, t, at, from, to, origin }) => {
+export const Flight: React.FC<{ kind: (typeof HOLDS)[number]; color: string; t: number; at: number; from: V3; to: V3; origin: V3 }> = ({ kind, color, t, at, from, to, origin }) => {
   const dist = Math.hypot(to[0] - from[0], to[2] - from[2]);
   const dur = Math.min(1.6, Math.max(0.35, dist / 8));
   const apex = Math.max(0.35, dist * 0.16);
@@ -159,7 +162,7 @@ const Flight: React.FC<{ kind: (typeof HOLDS)[number]; color: string; t: number;
  * A person. Walks when moving along `path` (`run` = running). See PersonProps for looks, poses and what the hand holds.
  * Keep one character the SAME in every shot: same skin, shirt, pants, hair, hairStyle, hat, outfit, glasses, beard.
  */
-export const Person: React.FC<PersonProps> = (props) => {
+const Person3D: React.FC<PersonProps> = (props) => {
   const { skin = '#e9b98f', shirt = '#3d7dd8', pants = '#2c3e66', hair = '#5a3b22', shoes = '#f2f2f2', hatColor = '#d23a2f', glasses, beard, cry, wave, jump, nod, no, run, talk, scale = 1, height = 1, build = 1, at, holdColor = '#e8e2d0', holdText } = props;
   const age = props.age ?? 'adult';
   const mood = pick('Person mood', props.mood, MOODS, 'flat');
@@ -275,6 +278,7 @@ export const Person: React.FC<PersonProps> = (props) => {
       {outfit === 'vest' && <><P size={[0.64 * build, 0.6, 0.39]} pos={[0, 1.26, 0]} radius={0.1} color="#f5d20a" />{[1.38, 1.12].map((y) => <P key={y} shape="box" size={[0.65 * build, 0.06, 0.395]} pos={[0, y, 0]} color="#e9eef2" glow={0.25} />)}</>}
       {outfit === 'uniform' && <><P shape="box" size={[0.63 * build, 0.07, 0.38]} pos={[0, 0.98, 0]} color="#1b1d22" /><P shape="box" size={[0.09, 0.09, 0.02]} pos={[0, 0.98, 0.195]} color="#d8b24a" metal={0.6} /><P shape="box" size={[0.1, 0.12, 0.02]} pos={[-0.17, 1.42, 0.19]} color="#d8b24a" metal={0.6} />{[-1, 1].map((sd) => <P key={sd} shape="box" size={[0.16, 0.04, 0.3]} pos={[sd * 0.28, 1.615, 0]} color={shade(shirt, 0.7)} />)}</>}
       {outfit === 'tshirt' && <P shape="torus" size={[0.24, 0.035, 0]} pos={[0, 1.6, 0]} rot={[90, 0, 0]} color={shade(shirt, 0.82)} />}
+      {props.scarf && <><P shape="torus" size={[0.34, 0.085, 0]} pos={[0, 1.66, 0]} rot={[90, 0, 0]} color={props.scarf} /><P size={[0.13, 0.4, 0.05]} pos={[0.1, 1.44, 0.2]} radius={0.02} color={props.scarf} /></>}
       {/* neck */}
       <P shape="cyl" size={[0.19, 0.12, 0.19]} pos={[0, 1.65, 0]} color={shade(skin, 0.93)} />
       {/* arms */}
@@ -380,6 +384,15 @@ export const Person: React.FC<PersonProps> = (props) => {
     </group>
   );
 };
+
+let Drawn: React.FC<PersonProps> | null = null;
+/** drawn.tsx plugs the 2D figure in here (it needs this file's lists, so it cannot be imported from here). */
+export const setDrawnPerson = (c: React.FC<PersonProps>) => { Drawn = c; };
+/**
+ * A person. In a drawn look (cartoon, comic, paper, sketch) it is a hand-drawn 2D figure, else the 3D toy figure —
+ * the same props either way.
+ */
+export const Person: React.FC<PersonProps> = (props) => (RECIPES[useLook()].cast === 'drawn' && Drawn ? <Drawn {...props} /> : <Person3D {...props} />);
 
 const SKINS = ['#e9b98f', '#f3cda8', '#c98e62', '#8d5a3b', '#6b4329', '#f0c9a0'];
 const SHIRTS = ['#3d7dd8', '#c0392b', '#27ae60', '#f39c12', '#8e44ad', '#16a085', '#e84393', '#34495e', '#f5f5f5', '#d35400'];

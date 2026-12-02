@@ -4,13 +4,14 @@ import React from 'react';
 import { rand } from './stage';
 import { Blob, P, pick, popIn, tagged, usePlace, type Placed, type V3 } from './core3d';
 import { shade } from './people';
+import { RECIPES, useLook } from './look';
 
 interface Quad {
   body: V3; legH: number; legW: number; head: V3; headUp: number; headFwd: number; neck?: number;
   snout: V3; ear: 'point' | 'flop' | 'round' | 'long' | 'none' | 'big'; tail: 'thin' | 'bushy' | 'curl' | 'stub' | 'long' | 'tuft' | 'none';
   color: string; belly?: string; nose?: string; extra?: 'horns' | 'mane' | 'wool' | 'trunk' | 'antlers' | 'spots' | 'lionmane' | 'stripes' | 'whiskers'; hoof?: string;
 }
-const QUADS: Record<string, Quad> = {
+export const QUADS: Record<string, Quad> = {
   dog: { body: [0.42, 0.42, 0.9], legH: 0.42, legW: 0.13, head: [0.38, 0.36, 0.38], headUp: 0.24, headFwd: 0.2, snout: [0.2, 0.17, 0.22], ear: 'flop', tail: 'thin', color: '#c58a4a', belly: '#f0dcc0', nose: '#22201f' },
   cat: { body: [0.3, 0.3, 0.66], legH: 0.26, legW: 0.09, head: [0.32, 0.29, 0.29], headUp: 0.16, headFwd: 0.12, snout: [0.14, 0.09, 0.07], ear: 'point', tail: 'long', color: '#8a8f98', belly: '#e9e9ec', nose: '#e48a9a', extra: 'whiskers' },
   cow: { body: [0.78, 0.76, 1.7], legH: 0.62, legW: 0.19, head: [0.46, 0.46, 0.6], headUp: 0.14, headFwd: 0.34, snout: [0.4, 0.26, 0.2], ear: 'flop', tail: 'tuft', color: '#f4f1ea', belly: '#f4f1ea', nose: '#e6a3a8', extra: 'spots', hoof: '#2a2522' },
@@ -228,7 +229,11 @@ const Fish: React.FC<AnimalProps> = (props) => {
  * chicken | duck | penguin | frog | owl | fish. Walks when moving along `path`. `happy` (wags, hops), `sit`, `sleep`, `jump`, `talk`.
  * `color` / `color2` recolour it (a black cat: color="#1d1d1f"); `collar` adds a collar; `scale` makes a giant or a tiny one.
  */
+let Drawn: React.FC<AnimalProps> | null = null;
+/** drawn-animals.tsx plugs the 2D animals in here. */
+export const setDrawnAnimal = (c: React.FC<AnimalProps>) => { Drawn = c; };
 const AnimalImpl: React.FC<AnimalProps> = (props) => {
+  if (RECIPES[useLook()].cast === 'drawn' && Drawn) return <Drawn {...props} />;
   const kind = pick('Animal', props.kind, ANIMALS as unknown as readonly string[], 'dog');
   if (kind === 'fish') return <Fish {...props} />;
   if ((BIPEDS as readonly string[]).includes(kind)) return <Biped {...props} kind={kind as (typeof BIPEDS)[number]} />;
