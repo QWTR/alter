@@ -186,7 +186,92 @@
   footer { border-top: 1px solid var(--border); padding: 32px 0 48px; color: var(--muted); font-size: 13.5px; }
   footer p { margin: 0 0 8px; max-width: 60em; }
 
+  /* v2: the app window, result previews, the plan */
+  .hero { padding-bottom: 40px; }
+  .get { margin-top: 36px; }
+  .stage { padding-bottom: clamp(56px, 9vh, 100px); }
+  .win { position: relative; display: grid; grid-template-columns: 188px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; background: #0e0d16; overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(139,116,255,.08), 0 40px 120px -40px rgba(122,96,255,.55), 0 30px 60px -30px rgba(0,0,0,.8); }
+  .win-side { border-right: 1px solid var(--border); padding: 18px 12px; display: flex; flex-direction: column; background: rgba(255,255,255,.015); }
+  .win-brand { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: .14em; font-size: 13px; padding: 0 8px 16px; }
+  .win-brand img { width: 22px; height: 22px; border-radius: 5px; }
+  .win-side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 14px; color: var(--text-2); }
+  .win-side li { padding: 8px 10px; border-radius: 6px; position: relative; }
+  .win-side li.on { color: var(--text); background: rgba(255,255,255,.05); }
+  .win-side li.on::before { content: ''; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--accent); }
+  .win-foot { margin-top: auto; padding: 14px 8px 0; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+  .win-foot i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .win-main { padding: clamp(20px, 3.4vw, 40px); min-width: 0; position: relative; }
+  .win-main::before { content: ''; position: absolute; right: -80px; top: -120px; width: 420px; height: 300px; border-radius: 50%; background: radial-gradient(closest-side, rgba(122,96,255,.35), transparent); filter: blur(30px); pointer-events: none; }
+  .win-h { position: relative; margin: 0 0 20px; font-weight: 300; font-size: clamp(24px, 3vw, 36px); letter-spacing: -0.03em; line-height: 1.1; }
+  .win-h em { font-style: normal; color: var(--muted); }
+  .win .box { position: relative; background: rgba(19,18,29,.9); }
+  .win .box textarea { min-height: 34px; }
+  .answer.on { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 22px; align-items: stretch; padding: 20px; }
+  .answer-l { display: flex; flex-direction: column; }
+  .answer .steps-live { font-size: 15px; gap: 10px; }
+  .answer .ready { margin-top: auto; padding-top: 18px; border-top: 0; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .answer .ready b { font-size: clamp(24px, 2.6vw, 32px); font-weight: 300; letter-spacing: -0.03em; margin: 0; }
+  .preview { min-height: 250px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); display: grid; place-items: center; padding: 18px; overflow: hidden; opacity: 0; transform: translateY(6px); transition: opacity .45s, transform .45s; }
+  .preview.on { opacity: 1; transform: none; }
+  .demo-fine { text-align: center; margin-top: 16px; }
+  /* a flyer */
+  .pv-flyer { width: 172px; aspect-ratio: 210 / 297; border-radius: 4px; background: #f4efe6; color: #1c1a17; padding: 16px 14px; display: flex; flex-direction: column; box-shadow: 0 18px 40px -18px rgba(0,0,0,.9); transform: rotate(-2.5deg); }
+  .pv-flyer small { font-size: 9px; letter-spacing: .08em; opacity: .7; }
+  .pv-flyer b { font: 500 25px/1.02 'Playfair Display', serif; margin-top: 10px; }
+  .pv-flyer span { font-size: 10.5px; margin-top: 8px; line-height: 1.35; }
+  .pv-flyer u { text-decoration: none; margin-top: auto; background: #1f6b47; color: #fff; font-size: 11px; font-weight: 600; text-align: center; padding: 8px; border-radius: 3px; }
+  .pv-flyer i { display: block; height: 54px; margin-top: 10px; border-radius: 3px; background: linear-gradient(135deg, #1f6b47, #7fb894); }
+  /* a website */
+  .pv-site { width: 100%; max-width: 330px; border-radius: 6px; background: #fff; color: #17161c; overflow: hidden; box-shadow: 0 18px 40px -18px rgba(0,0,0,.9); font-size: 10.5px; }
+  .pv-site .bar { display: flex; gap: 4px; padding: 7px 9px; background: #ecebf2; }
+  .pv-site .bar i { width: 6px; height: 6px; border-radius: 50%; background: #c4c2d0; }
+  .pv-site .hd { padding: 16px 14px; background: #1c1730; color: #fff; }
+  .pv-site .hd b { display: block; font: 500 19px/1.1 'Playfair Display', serif; }
+  .pv-site .hd span { opacity: .75; }
+  .pv-site .rows { padding: 8px 14px 12px; }
+  .pv-site .rows div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #eceaf3; }
+  .pv-site .rows div:last-child { border: 0; }
+  /* an offer */
+  .pv-doc { width: 190px; aspect-ratio: 210 / 270; border-radius: 4px; background: #fff; color: #17161c; padding: 16px 15px; font-size: 9.5px; display: flex; flex-direction: column; gap: 7px; box-shadow: 0 18px 40px -18px rgba(0,0,0,.9); }
+  .pv-doc b { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+  .pv-doc p { margin: 0; opacity: .7; line-height: 1.4; }
+  .pv-doc div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #e9e8ee; }
+  .pv-doc .sum { border: 0; font-weight: 600; font-size: 11px; margin-top: auto; }
+  /* a day */
+  .pv-day { width: 100%; max-width: 330px; display: grid; gap: 8px; font-size: 13.5px; }
+  .pv-day div { display: flex; gap: 12px; align-items: baseline; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  .pv-day time { color: var(--accent-strong); font-size: 12.5px; flex: none; width: 46px; }
+  .pv-day small { display: block; color: var(--muted); font-size: 12px; }
+  .pv-any { color: var(--muted); font-size: 14px; text-align: center; max-width: 22em; }
+
+  .plan { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; margin-top: 48px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); position: relative; }
+  .plan-what { padding: clamp(24px, 3.4vw, 44px); }
+  .plan-free { margin: 0; font-weight: 300; font-size: clamp(40px, 5.4vw, 68px); letter-spacing: -0.045em; line-height: 1; }
+  .plan-note { margin: 12px 0 30px; color: var(--text-2); max-width: 26em; }
+  .plan-what ul { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; color: var(--text-2); }
+  .plan-what li { padding-left: 28px; position: relative; }
+  .plan-what li::before { content: ''; position: absolute; left: 2px; top: .38em; width: 12px; height: 6px; border-left: 2px solid var(--ok); border-bottom: 2px solid var(--ok); transform: rotate(-45deg); }
+  .plan-pick { padding: clamp(20px, 2.6vw, 32px); display: flex; flex-direction: column; gap: 12px; border-left: 1px solid var(--border); background: #0e0d16; position: relative; overflow: hidden; }
+  .plan-pick::before { content: ''; position: absolute; right: -120px; top: -140px; width: 420px; height: 340px; border-radius: 50%; background: radial-gradient(closest-side, rgba(122,96,255,.4), transparent); filter: blur(36px); pointer-events: none; }
+  .opt { position: relative; border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; background: rgba(19,18,29,.82); }
+  .opt.best { border-color: var(--accent-deep); box-shadow: inset 0 0 0 1px var(--accent-deep); }
+  .opt-top { display: flex; align-items: center; gap: 12px; }
+  .opt-top h3 { font-weight: 400; font-size: 16px; color: var(--text-2); margin-right: auto; }
+  .tag { font-size: 13px; padding: 4px 10px; border-radius: 5px; background: var(--accent-deep); color: #fff; }
+  .opt .amt { margin: 10px 0 0; font-size: clamp(38px, 4.4vw, 54px); font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
+  .opt .amt small { font-size: 16px; letter-spacing: 0; color: var(--muted); }
+  .opt-note { margin: 10px 0 0; color: var(--text-2); font-size: 15px; }
+  .btn.big { min-height: 54px; font-size: 16px; margin-top: 6px; position: relative; }
+
   @media (max-width: 860px) {
+    .win { grid-template-columns: minmax(0, 1fr); }
+    .win-side { display: none; }
+    .answer.on, .plan { grid-template-columns: minmax(0, 1fr); }
+    .plan-pick { border-left: 0; border-top: 1px solid var(--border); }
+    .btn.big { justify-content: center; }
+    .win .box textarea { min-height: 60px; }
+    .stage.wrap { width: min(var(--wrap), 100% - 20px); }
     .hide-sm { display: none; }
     .two, .cols, .steps, .prices { grid-template-columns: minmax(0, 1fr); }
     .pair { grid-template-columns: minmax(0, 1fr); gap: 6px; }
@@ -235,25 +320,6 @@
       <span lang="pl">ALTTER to jedna aplikacja AI na komputer, telefon i do firmy. Bez ustawiania i bez klikania po menu: piszesz jedno zdanie, ALTTER robi ulotkę, stronę, rolkę albo odpowiedź na maila, a Ty decydujesz, co z tym dalej.</span>
     </p>
 
-    <div class="demo">
-      <form class="box" id="demo">
-        <textarea id="demo-q" rows="2" aria-label="Try it"></textarea>
-        <div class="box-row">
-          <span class="note"><span lang="en">In the app you can also drop files and paste photos here.</span><span lang="pl">W aplikacji wrzucisz tu też pliki i wkleisz zdjęcia.</span></span>
-          <button class="btn primary sm" type="submit"><span lang="en">Make it</span><span lang="pl">Zrób</span></button>
-        </div>
-      </form>
-      <div class="ideas" id="ideas"></div>
-      <div class="answer" id="answer" aria-live="polite">
-        <ul class="steps-live" id="live"></ul>
-        <div class="ready" id="ready">
-          <b id="ready-t"></b>
-          <a class="btn primary sm" href="#download"><span lang="en">Download ALTTER</span><span lang="pl">Pobierz ALTTER</span></a>
-        </div>
-      </div>
-      <p class="demo-fine"><span lang="en">This is a preview of how the app answers. The real work happens in ALTTER on your computer.</span><span lang="pl">To podgląd tego, jak odpowiada aplikacja. Prawdziwa praca dzieje się w ALTTER na Twoim komputerze.</span></p>
-    </div>
-
     <div class="get" id="download">
       <div class="cta">
         <a class="btn primary" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-Setup.exe">
@@ -264,20 +330,54 @@
           <svg><use href="#i-apple"/></svg>
           <span><span lang="en">Download for Mac</span><span lang="pl">Pobierz na Maca</span><small>.dmg, Apple Silicon (M1+)</small></span>
         </a>
-        <a class="btn" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg">
-          <svg><use href="#i-apple"/></svg>
-          <span><span lang="en">Mac with Intel</span><span lang="pl">Mac z Intelem</span><small>.dmg</small></span>
-        </a>
         <a class="btn" href="https://github.com/QWTR/alter/releases/latest/download/ALTTER.apk">
           <svg><use href="#i-android"/></svg>
           <span><span lang="en">Android phone</span><span lang="pl">Telefon z Androidem</span><small>.apk, Android 7+</small></span>
         </a>
       </div>
       <p class="fine">
-        <span lang="en">Three days free, then <a href="#plans">500 zł a month or 5000 zł a year</a>. ALTTER works on your own Claude, ChatGPT or Gemini account.</span>
-        <span lang="pl">Trzy dni za darmo, potem <a href="#plans">500 zł miesięcznie albo 5000 zł rocznie</a>. ALTTER działa na Twoim koncie Claude, ChatGPT albo Gemini.</span>
+        <span lang="en">Three days free, then <a href="#plans">500 zł a month or 5000 zł a year</a>. Mac with an Intel processor: <a href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg">download this version</a>.</span>
+        <span lang="pl">Trzy dni za darmo, potem <a href="#plans">500 zł miesięcznie albo 5000 zł rocznie</a>. Mac z procesorem Intel: <a href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg">pobierz tę wersję</a>.</span>
       </p>
     </div>
+  </div>
+
+  <div class="wrap stage">
+    <div class="win">
+      <aside class="win-side" aria-hidden="true">
+        <div class="win-brand"><img src="img/icon-192.png" alt="" />ALTTER</div>
+        <ul>
+          <li class="on">Start</li>
+          <li><span lang="en">Company</span><span lang="pl">Firma</span></li>
+          <li><span lang="en">Chats</span><span lang="pl">Czaty</span></li>
+          <li><span lang="en">Projects</span><span lang="pl">Projekty</span></li>
+          <li>Studio</li>
+        </ul>
+        <div class="win-foot"><i></i>Claude · <span lang="en">connected</span><span lang="pl">połączono</span></div>
+      </aside>
+      <div class="win-main">
+        <p class="win-h"><span lang="en">Good morning.</span><span lang="pl">Dzień dobry.</span> <em><span lang="en">What should I do today?</span><span lang="pl">Co dziś zrobić?</span></em></p>
+        <form class="box" id="demo">
+          <textarea id="demo-q" rows="1" aria-label="Try it"></textarea>
+          <div class="box-row">
+            <span class="note"><span lang="en">In the app you can also drop files and paste photos here.</span><span lang="pl">W aplikacji wrzucisz tu też pliki i wkleisz zdjęcia.</span></span>
+            <button class="btn primary sm" type="submit"><span lang="en">Make it</span><span lang="pl">Zrób</span></button>
+          </div>
+        </form>
+        <div class="ideas" id="ideas"></div>
+        <div class="answer" id="answer" aria-live="polite">
+          <div class="answer-l">
+            <ul class="steps-live" id="live"></ul>
+            <div class="ready" id="ready">
+              <b id="ready-t"></b>
+              <a class="btn primary sm" href="#download"><span lang="en">Download ALTTER</span><span lang="pl">Pobierz ALTTER</span></a>
+            </div>
+          </div>
+          <div class="preview" id="preview" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+    <p class="demo-fine"><span lang="en">This is a preview of how the app works: click an example or write your own. The real work happens in ALTTER on your computer.</span><span lang="pl">To podgląd tego, jak działa aplikacja: kliknij przykład albo napisz swoje. Prawdziwa praca dzieje się w ALTTER na Twoim komputerze.</span></p>
   </div>
 
   <section id="write">
@@ -379,28 +479,31 @@
     <div class="wrap">
       <h2><span lang="en">Three days free. Then one simple plan.</span><span lang="pl">Trzy dni za darmo. Potem jeden prosty plan.</span></h2>
       <p class="sub"><span lang="en">You make an account with your e-mail and a password, and you work right away. You can pause the free days and start them again. The plan follows your account: on a new computer you just sign in.</span><span lang="pl">Zakładasz konto e-mailem i hasłem i od razu pracujesz. Darmowe dni możesz wstrzymać i wznowić. Plan idzie za Twoim kontem: na nowym komputerze wystarczy się zalogować.</span></p>
-      <div class="prices">
-        <div class="price">
-          <h3><span lang="en">Monthly</span><span lang="pl">Miesięczny</span></h3>
-          <p class="amt">500 zł <small><span lang="en">/ month</span><span lang="pl">/ miesiąc</span></small></p>
+      <div class="plan">
+        <div class="plan-what">
+          <p class="plan-free"><span lang="en">3 days free</span><span lang="pl">3 dni za darmo</span></p>
+          <p class="plan-note"><span lang="en">No card needed to start. You can pause the free days and come back to them.</span><span lang="pl">Na start nie podajesz karty. Darmowe dni możesz wstrzymać i do nich wrócić.</span></p>
+          <h3><span lang="en">In every plan</span><span lang="pl">W każdym planie</span></h3>
           <ul>
-            <li><span lang="en">Paid every month, cancel whenever you want</span><span lang="pl">Płatność co miesiąc, rezygnujesz, kiedy chcesz</span></li>
-            <li><span lang="en">The whole app: chats, agents, the company panel, websites, videos, images</span><span lang="pl">Cała aplikacja: czaty, agenci, panel Firma, strony, wideo, obrazy</span></li>
-            <li><span lang="en">The phone app for Android included</span><span lang="pl">Aplikacja na telefon z Androidem w cenie</span></li>
+            <li><span lang="en">The whole app: chats, agents, websites, videos, images</span><span lang="pl">Cała aplikacja: czaty, agenci, strony, wideo, obrazy</span></li>
+            <li><span lang="en">The company panel: mail, documents, people, ads, your brand</span><span lang="pl">Panel Firma: poczta, dokumenty, ludzie, reklamy, Twoja marka</span></li>
+            <li><span lang="en">The phone app for Android</span><span lang="pl">Aplikacja na telefon z Androidem</span></li>
+            <li><span lang="en">Every new version, as soon as it is out</span><span lang="pl">Każda nowa wersja, gdy tylko wyjdzie</span></li>
             <li><span lang="en">One computer at a time; sign in on another one and the plan moves there</span><span lang="pl">Jeden komputer naraz; logujesz się na innym i plan przechodzi tam</span></li>
           </ul>
-          <a class="btn" href="#download"><span lang="en">Download and start</span><span lang="pl">Pobierz i zacznij</span></a>
         </div>
-        <div class="price best">
-          <h3><span lang="en">Yearly</span><span lang="pl">Roczny</span></h3>
-          <p class="amt">5000 zł <small><span lang="en">/ year</span><span lang="pl">/ rok</span></small></p>
-          <span class="save"><span lang="en">You save 1000 zł: twelve months for the price of ten.</span><span lang="pl">Oszczędzasz 1000 zł: dwanaście miesięcy w cenie dziesięciu.</span></span>
-          <ul>
-            <li><span lang="en">The whole app: chats, agents, the company panel, websites, videos, images</span><span lang="pl">Cała aplikacja: czaty, agenci, panel Firma, strony, wideo, obrazy</span></li>
-            <li><span lang="en">The phone app for Android included</span><span lang="pl">Aplikacja na telefon z Androidem w cenie</span></li>
-            <li><span lang="en">One computer at a time; sign in on another one and the plan moves there</span><span lang="pl">Jeden komputer naraz; logujesz się na innym i plan przechodzi tam</span></li>
-          </ul>
-          <a class="btn primary" href="#download"><span lang="en">Download and start</span><span lang="pl">Pobierz i zacznij</span></a>
+        <div class="plan-pick">
+          <div class="opt best">
+            <div class="opt-top"><h3><span lang="en">Yearly</span><span lang="pl">Roczny</span></h3><span class="tag"><span lang="en">2 months free</span><span lang="pl">2 miesiące gratis</span></span></div>
+            <p class="amt">5000 zł <small><span lang="en">a year</span><span lang="pl">rocznie</span></small></p>
+            <p class="opt-note"><span lang="en">That is about 417 zł a month. You save 1000 zł.</span><span lang="pl">Wychodzi około 417 zł miesięcznie. Oszczędzasz 1000 zł.</span></p>
+          </div>
+          <div class="opt">
+            <div class="opt-top"><h3><span lang="en">Monthly</span><span lang="pl">Miesięczny</span></h3></div>
+            <p class="amt">500 zł <small><span lang="en">a month</span><span lang="pl">miesięcznie</span></small></p>
+            <p class="opt-note"><span lang="en">Paid every month. Cancel whenever you want.</span><span lang="pl">Płatność co miesiąc. Rezygnujesz, kiedy chcesz.</span></p>
+          </div>
+          <a class="btn primary big" href="#download"><span lang="en">Download and start the free days</span><span lang="pl">Pobierz i zacznij darmowe dni</span></a>
         </div>
       </div>
       <p class="fine"><span lang="en">You pick the plan in the app, on the first start. The card payment goes through Stripe; you change the card, download invoices or cancel in Settings → Subscription. Your Claude, ChatGPT or Gemini subscription is not part of the plan. Built-in AI, with no accounts to connect, is on the way.</span><span lang="pl">Plan wybierasz w aplikacji, przy pierwszym uruchomieniu. Płatność kartą idzie przez Stripe; kartę zmienisz, faktury pobierzesz i plan anulujesz w Ustawieniach → Subskrypcja. Subskrypcja Claude, ChatGPT albo Gemini nie jest częścią planu. Wbudowane AI, bez podłączania kont, jest w przygotowaniu.</span></p>
@@ -496,6 +599,13 @@
       steps: { pl: ['Sprawdzam pocztę', 'Patrzę w kalendarz', 'Liczę faktury do zapłaty'], en: ['Checking the mail', 'Looking at the calendar', 'Counting the invoices to pay'] },
       done: { pl: 'Plan dnia gotowy.', en: 'Your day is planned.' } }
   ];
+  var PV = {
+    0: function (l) { return '<div class="pv-flyer"><small>SALON LENA</small><b>' + (l === 'pl' ? 'Wielkie otwarcie' : 'Grand opening') + '</b><span>' + (l === 'pl' ? 'Sobota, 12:00. Strzyżenie i koloryzacja 20% taniej przez cały dzień.' : 'Saturday, 12:00. Cuts and colour 20% off all day.') + '</span><i></i><u>' + (l === 'pl' ? 'ul. Lipowa 4' : '4 Lipowa St') + '</u></div>'; },
+    1: function (l) { return '<div class="pv-site"><div class="bar"><i></i><i></i><i></i></div><div class="hd"><b>Salon Lena</b><span>' + (l === 'pl' ? 'Fryzjer w centrum. Umów wizytę online.' : 'Hair salon in the centre. Book online.') + '</span></div><div class="rows"><div><span>' + (l === 'pl' ? 'Strzyżenie damskie' : 'Women\'s cut') + '</span><b>120 zł</b></div><div><span>' + (l === 'pl' ? 'Koloryzacja' : 'Colour') + '</span><b>260 zł</b></div><div><span>' + (l === 'pl' ? 'Strzyżenie męskie' : 'Men\'s cut') + '</span><b>70 zł</b></div></div></div>'; },
+    2: function (l) { return '<div class="pv-doc"><b>' + (l === 'pl' ? 'Oferta: remont łazienki' : 'Offer: bathroom renovation') + '</b><p>' + (l === 'pl' ? 'Dla: Jan Kowalski. Ważna 14 dni.' : 'For: Jan Kowalski. Valid 14 days.') + '</p><div><span>' + (l === 'pl' ? 'Demontaż i przygotowanie' : 'Removal and preparation') + '</span><span>1 800 zł</span></div><div><span>' + (l === 'pl' ? 'Hydraulika' : 'Plumbing') + '</span><span>3 200 zł</span></div><div><span>' + (l === 'pl' ? 'Płytki i montaż' : 'Tiles and fitting') + '</span><span>6 400 zł</span></div><div class="sum"><span>' + (l === 'pl' ? 'Razem' : 'Total') + '</span><span>11 400 zł</span></div></div>'; },
+    3: function (l) { return '<div class="pv-day"><div><time>9:00</time><span>' + (l === 'pl' ? '2 ważne maile' : '2 important mails') + '<small>' + (l === 'pl' ? 'odpowiedzi czekają na Twoje kliknięcie' : 'answers wait for your click') + '</small></span></div><div><time>10:00</time><span>' + (l === 'pl' ? 'Spotkanie z dostawcą' : 'Meeting with the supplier') + '<small>' + (l === 'pl' ? 'przypomnę 30 minut wcześniej' : 'I will remind you 30 minutes before') + '</small></span></div><div><time>' + (l === 'pl' ? 'dziś' : 'today') + '</time><span>' + (l === 'pl' ? 'Faktura 1 230 zł do zapłaty' : 'Invoice for 1 230 zł to pay') + '<small>' + (l === 'pl' ? 'termin mija jutro' : 'due tomorrow') + '</small></span></div></div>'; }
+  };
+  var preview = $('preview');
   var q = $('demo-q'), ideas = $('ideas'), live = $('live'), answer = $('answer'), ready = $('ready'), readyT = $('ready-t');
   var run = 0;
   function fillIdeas() {
@@ -512,7 +622,8 @@
   function start(job) {
     var l = lang(), mine = ++run;
     var steps = job ? job.steps[l] : (l === 'pl' ? ['Czytam, o co prosisz', 'Dobieram narzędzia', 'Robię i sprawdzam wynik'] : ['Reading what you ask for', 'Picking the tools', 'Making it and checking the result']);
-    live.innerHTML = ''; ready.classList.remove('on'); answer.classList.add('on');
+    live.innerHTML = ''; ready.classList.remove('on'); answer.classList.add('on'); preview.classList.remove('on');
+    var at = JOBS.indexOf(job);
     steps.forEach(function (s) { var li = document.createElement('li'); li.textContent = s; live.appendChild(li); });
     var items = live.children, i = 0;
     var quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -521,6 +632,8 @@
       if (i < items.length) { items[i++].classList.add('done'); setTimeout(next, quick ? 0 : 750); return; }
       readyT.textContent = job ? job.done[l] : (l === 'pl' ? 'Gotowe.' : 'Done.');
       ready.classList.add('on');
+      preview.innerHTML = at >= 0 ? PV[at](l) : '<p class="pv-any">' + (l === 'pl' ? 'W aplikacji tutaj pojawia się gotowa rzecz: plik, strona, film albo odpowiedź.' : 'In the app the finished thing shows up here: a file, a website, a video or an answer.') + '</p>';
+      preview.classList.add('on');
     })();
   }
   $('demo').addEventListener('submit', function (e) {
@@ -576,8 +689,9 @@
       root.setAttribute('data-lang', l); root.lang = l;
       try { localStorage.setItem('altter.site.lang', l); } catch (e) {}
       document.title = l === 'pl' ? 'ALTTER: napisz, co trzeba zrobić, dostajesz gotową rzecz' : 'ALTTER: write what you need, get the finished thing';
-      run++; answer.classList.remove('on'); q.value = ''; sayQ.value = ''; said.textContent = '';
+      run++; sayQ.value = ''; said.textContent = '';
       fillIdeas(); fillLooks();
+      q.value = JOBS[0][l]; start(JOBS[0]);
     });
   });
   if (lang() === 'pl') document.title = 'ALTTER: napisz, co trzeba zrobić, dostajesz gotową rzecz';
@@ -585,6 +699,7 @@
   var onScroll = function () { bar.classList.toggle('scrolled', scrollY > 10); };
   addEventListener('scroll', onScroll, { passive: true }); onScroll();
   fillIdeas(); fillLooks();
+  q.value = JOBS[0][lang()]; start(JOBS[0]);
 })();
 </script>
 </body>
