@@ -263,12 +263,34 @@
   .opt .amt small { font-size: 16px; letter-spacing: 0; color: var(--muted); }
   .opt-note { margin: 10px 0 0; color: var(--text-2); font-size: 15px; }
   .btn.big { min-height: 54px; font-size: 16px; margin-top: 6px; position: relative; }
+  .eds { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+  .ed { display: flex; flex-direction: column; gap: 14px; padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .ed-name { margin: 0; font-size: 21px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.2; max-width: none; }
+  .ed-for { margin: 0; color: var(--text-2); font-size: 15px; max-width: 30em; }
+  .ed .cta { margin-top: auto; padding-top: 4px; }
+  .ed .fine { margin: 0; }
+  .plans-h { margin: 56px 0 0; font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
+  .plans-sub { margin: 8px 0 0; color: var(--text-2); max-width: 40em; }
+  .plans-h + .plan { margin-top: 20px; }
+  .tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 20px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+  .tier { padding: clamp(20px, 2.6vw, 32px); border-left: 1px solid var(--border); }
+  .tier:first-child { border-left: 0; }
+  .tier h4 { margin: 0; font-size: 16px; font-weight: 400; color: var(--text-2); }
+  .tier .amt { margin: 10px 0 0; font-size: clamp(34px, 4vw, 48px); font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
+  .tier .amt small { font-size: 16px; letter-spacing: 0; color: var(--muted); }
+  .tier .yr { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
+  .tier ul { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 10px; color: var(--text-2); font-size: 15px; }
+  .tier li { padding-left: 26px; position: relative; }
+  .tier li::before { content: ''; position: absolute; left: 2px; top: .38em; width: 12px; height: 6px; border-left: 2px solid var(--ok); border-bottom: 2px solid var(--ok); transform: rotate(-45deg); }
 
   @media (max-width: 860px) {
     .win { grid-template-columns: minmax(0, 1fr); }
     .win-side { display: none; }
     .answer.on, .plan { grid-template-columns: minmax(0, 1fr); }
     .plan-pick { border-left: 0; border-top: 1px solid var(--border); }
+    .eds, .tiers { grid-template-columns: minmax(0, 1fr); }
+    .tier { border-left: 0; border-top: 1px solid var(--border); }
+    .tier:first-child { border-top: 0; }
     .btn.big { justify-content: center; }
     .win .box textarea { min-height: 60px; }
     .stage.wrap { width: min(var(--wrap), 100% - 20px); }
@@ -321,24 +343,42 @@
     </p>
 
     <div class="get" id="download">
-      <div class="cta">
-        <a class="btn primary" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-Setup.exe">
-          <svg><use href="#i-win"/></svg>
-          <span><span lang="en">Download for Windows</span><span lang="pl">Pobierz na Windows</span><small>.exe, Windows 10 / 11</small></span>
-        </a>
-        <a class="btn" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-arm64.dmg">
-          <svg><use href="#i-apple"/></svg>
-          <span><span lang="en">Download for Mac</span><span lang="pl">Pobierz na Maca</span><small>.dmg, Apple Silicon (M1+)</small></span>
-        </a>
-        <a class="btn" href="https://github.com/QWTR/alter/releases/latest/download/ALTTER.apk">
-          <svg><use href="#i-android"/></svg>
-          <span><span lang="en">Android phone</span><span lang="pl">Telefon z Androidem</span><small>.apk, Android 7+</small></span>
-        </a>
+      <div class="eds">
+        <div class="ed">
+          <h2 class="ed-name">ALTTER <span lang="en">Business</span><span lang="pl">Biznes</span></h2>
+          <p class="ed-for"><span lang="en">For a company. Mail, documents, people, ads and your brand in one place. It works on your own Claude, ChatGPT or Gemini account.</span><span lang="pl">Dla firmy. Poczta, dokumenty, ludzie, reklamy i marka w jednym miejscu. Pracuje na Twoim koncie Claude, ChatGPT albo Gemini.</span></p>
+          <div class="cta">
+            <a class="btn primary" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-Setup.exe">
+              <svg><use href="#i-win"/></svg>
+              <span><span lang="en">Download for Windows</span><span lang="pl">Pobierz na Windows</span><small>.exe, Windows 10 / 11</small></span>
+            </a>
+            <a class="btn" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-arm64.dmg">
+              <svg><use href="#i-apple"/></svg>
+              <span><span lang="en">Download for Mac</span><span lang="pl">Pobierz na Maca</span><small>.dmg, Apple Silicon (M1+)</small></span>
+            </a>
+            <a class="btn" href="https://github.com/QWTR/alter/releases/latest/download/ALTTER.apk">
+              <svg><use href="#i-android"/></svg>
+              <span><span lang="en">Android phone</span><span lang="pl">Telefon z Androidem</span><small>.apk, Android 7+</small></span>
+            </a>
+          </div>
+          <p class="fine">
+            <span lang="en">Three days free, then <a href="#plans">400 zł a month or 4000 zł a year</a>. Mac with an Intel processor: <a href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg">download this version</a>.</span><span lang="pl">Trzy dni za darmo, potem <a href="#plans">400 zł miesięcznie albo 4000 zł rocznie</a>. Mac z procesorem Intel: <a href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg">pobierz tę wersję</a>.</span>
+          </p>
+        </div>
+        <div class="ed">
+          <h2 class="ed-name">ALTTER Personal</h2>
+          <p class="ed-for"><span lang="en">For you. You open it and write: the AI is included, there is nothing to connect. With projects and a studio for videos and graphics.</span><span lang="pl">Dla Ciebie. Otwierasz i piszesz: AI jest w cenie, niczego nie podłączasz. Do tego projekty i Studio do filmów i grafik.</span></p>
+          <div class="cta">
+            <a class="btn primary" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-Personal-Setup.exe">
+              <svg><use href="#i-win"/></svg>
+              <span><span lang="en">Download for Windows</span><span lang="pl">Pobierz na Windows</span><small>.exe, Windows 10 / 11</small></span>
+            </a>
+          </div>
+          <p class="fine">
+            <span lang="en">Three days free, then <a href="#personal">from 49 zł a month</a>. New accounts open soon; you can already install the app. A Mac version is on the way.</span><span lang="pl">Trzy dni za darmo, potem <a href="#personal">od 49 zł miesięcznie</a>. Zakładanie kont otwieramy wkrótce; program możesz już zainstalować. Wersja na Maca jest w przygotowaniu.</span>
+          </p>
+        </div>
       </div>
-      <p class="fine">
-        <span lang="en">Three days free, then <a href="#plans">400 zł a month or 4000 zł a year</a>. Mac with an Intel processor: <a href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg">download this version</a>.</span>
-        <span lang="pl">Trzy dni za darmo, potem <a href="#plans">400 zł miesięcznie albo 4000 zł rocznie</a>. Mac z procesorem Intel: <a href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg">pobierz tę wersję</a>.</span>
-      </p>
     </div>
   </div>
 
@@ -477,8 +517,9 @@
 
   <section id="plans">
     <div class="wrap">
-      <h2><span lang="en">Three days free. Then one simple plan.</span><span lang="pl">Trzy dni za darmo. Potem jeden prosty plan.</span></h2>
+      <h2><span lang="en">Two editions. Three free days in each.</span><span lang="pl">Dwie wersje. W każdej trzy dni za darmo.</span></h2>
       <p class="sub"><span lang="en">You make an account with your e-mail and a password, and you work right away. You can pause the free days and start them again. The plan follows your account: on a new computer you just sign in.</span><span lang="pl">Zakładasz konto e-mailem i hasłem i od razu pracujesz. Darmowe dni możesz wstrzymać i wznowić. Plan idzie za Twoim kontem: na nowym komputerze wystarczy się zalogować.</span></p>
+      <h3 class="plans-h">ALTTER <span lang="en">Business</span><span lang="pl">Biznes</span></h3>
       <div class="plan">
         <div class="plan-what">
           <p class="plan-free"><span lang="en">3 days free</span><span lang="pl">3 dni za darmo</span></p>
@@ -506,14 +547,49 @@
           <a class="btn primary big" href="#download"><span lang="en">Download and start the free days</span><span lang="pl">Pobierz i zacznij darmowe dni</span></a>
         </div>
       </div>
-      <p class="fine"><span lang="en">You pick the plan in the app, on the first start. The card payment goes through Stripe; you change the card, download invoices or cancel in Settings → Subscription. Your Claude, ChatGPT or Gemini subscription is not part of the plan. Built-in AI, with no accounts to connect, is on the way.</span><span lang="pl">Plan wybierasz w aplikacji, przy pierwszym uruchomieniu. Płatność kartą idzie przez Stripe; kartę zmienisz, faktury pobierzesz i plan anulujesz w Ustawieniach → Subskrypcja. Subskrypcja Claude, ChatGPT albo Gemini nie jest częścią planu. Wbudowane AI, bez podłączania kont, jest w przygotowaniu.</span></p>
+      <p class="fine"><span lang="en">You pick the plan in the app, on the first start. The card payment goes through Stripe; you change the card, download invoices or cancel in Settings → Subscription. Your Claude, ChatGPT or Gemini subscription is not part of the plan. ALTTER Personal comes with the AI included.</span><span lang="pl">Plan wybierasz w aplikacji, przy pierwszym uruchomieniu. Płatność kartą idzie przez Stripe; kartę zmienisz, faktury pobierzesz i plan anulujesz w Ustawieniach → Subskrypcja. Subskrypcja Claude, ChatGPT albo Gemini nie jest częścią planu. AI w cenie ma ALTTER Personal.</span></p>
+      <h3 class="plans-h" id="personal">ALTTER Personal</h3>
+      <p class="plans-sub"><span lang="en">The AI is part of the plan: you do not connect any account. The plans differ in how much AI you get in a month and how strong it is.</span><span lang="pl">AI jest częścią pakietu: nie podłączasz żadnego konta. Pakiety różnią się tym, ile AI masz w miesiącu i jak mocne ono jest.</span></p>
+      <div class="tiers">
+        <div class="tier">
+          <h4>Start</h4>
+          <p class="amt">49 zł <small><span lang="en">a month</span><span lang="pl">miesięcznie</span></small></p>
+          <p class="yr"><span lang="en">or 490 zł a year</span><span lang="pl">albo 490 zł rocznie</span></p>
+          <ul>
+            <li><span lang="en">AI for every day</span><span lang="pl">Porcja AI na co dzień</span></li>
+            <li><span lang="en">Quick, everyday AI</span><span lang="pl">Szybkie i codzienne AI</span></li>
+            <li><span lang="en">Chats, projects, Workspace and Studio</span><span lang="pl">Czaty, projekty, Workspace i Studio</span></li>
+          </ul>
+        </div>
+        <div class="tier">
+          <h4>Plus</h4>
+          <p class="amt">99 zł <small><span lang="en">a month</span><span lang="pl">miesięcznie</span></small></p>
+          <p class="yr"><span lang="en">or 990 zł a year</span><span lang="pl">albo 990 zł rocznie</span></p>
+          <ul>
+            <li><span lang="en">2.5 times more AI than Start</span><span lang="pl">2,5 raza więcej AI niż w Start</span></li>
+            <li><span lang="en">Also smart AI for hard tasks</span><span lang="pl">Także mądre AI do trudnych zadań</span></li>
+            <li><span lang="en">Everything from Start</span><span lang="pl">Wszystko ze Start</span></li>
+          </ul>
+        </div>
+        <div class="tier">
+          <h4>Max</h4>
+          <p class="amt">249 zł <small><span lang="en">a month</span><span lang="pl">miesięcznie</span></small></p>
+          <p class="yr"><span lang="en">or 2490 zł a year</span><span lang="pl">albo 2490 zł rocznie</span></p>
+          <ul>
+            <li><span lang="en">7 times more AI than Start</span><span lang="pl">7 razy więcej AI niż w Start</span></li>
+            <li><span lang="en">Also the strongest AI</span><span lang="pl">Także najmocniejsze AI</span></li>
+            <li><span lang="en">For people who work with AI all day</span><span lang="pl">Dla osób, które pracują z AI cały dzień</span></li>
+          </ul>
+        </div>
+      </div>
+      <p class="fine"><span lang="en">Three days free with a small amount of AI, no card needed. You pick the plan in the app and pay by card through Stripe; you can cancel whenever you want. Your chats are kept with your account, on up to three computers. So that a month is not used up in one evening, only a part of the monthly AI can be used within five hours. AI can be wrong: check what matters. New accounts open soon.</span><span lang="pl">Trzy dni za darmo z małą porcją AI, bez podawania karty. Pakiet wybierasz w aplikacji i płacisz kartą przez Stripe; rezygnujesz, kiedy chcesz. Czaty są zapisane na Twoim koncie, na maksymalnie trzech komputerach. Żeby miesiąc nie zszedł w jeden wieczór, w ciągu pięciu godzin można zużyć tylko część miesięcznej porcji AI. AI może się mylić: sprawdzaj to, co ważne. Zakładanie kont otwieramy wkrótce.</span></p>
     </div>
   </section>
 
   <section id="start">
     <div class="wrap">
       <h2><span lang="en">Running in three minutes.</span><span lang="pl">Działa w trzy minuty.</span></h2>
-      <p class="sub"><span lang="en">You need one AI account of your own: Claude, ChatGPT, or a free Google account for Gemini.</span><span lang="pl">Potrzebujesz jednego własnego konta AI: Claude, ChatGPT albo darmowego konta Google dla Gemini.</span></p>
+      <p class="sub"><span lang="en">ALTTER Business needs one AI account of your own: Claude, ChatGPT, or a free Google account for Gemini. The steps below are for it. In ALTTER Personal you connect nothing: install it, make an account and write.</span><span lang="pl">ALTTER Biznes potrzebuje jednego Twojego konta AI: Claude, ChatGPT albo darmowego konta Google dla Gemini. Kroki poniżej są dla niego. W ALTTER Personal niczego nie podłączasz: instalujesz, zakładasz konto i piszesz.</span></p>
       <div class="steps">
         <div class="step">
           <h3><span lang="en">Install on your computer</span><span lang="pl">Zainstaluj na komputerze</span></h3>
@@ -545,7 +621,8 @@
     <div class="wrap">
       <h2><span lang="en">Questions</span><span lang="pl">Pytania</span></h2>
       <div class="faq">
-        <details><summary><span lang="en">How much does it cost?</span><span lang="pl">Ile to kosztuje?</span></summary><p><span lang="en">The first three days are free, and you can pause them. After that ALTTER costs 400 zł a month or 4000 zł a year. You pay by card in the app. The phone app is included.</span><span lang="pl">Pierwsze trzy dni są za darmo i możesz je wstrzymać. Potem ALTTER kosztuje 400 zł miesięcznie albo 4000 zł rocznie. Płacisz kartą w aplikacji. Aplikacja na telefon jest w cenie.</span></p></details>
+        <details><summary><span lang="en">Which edition is for me?</span><span lang="pl">Którą wersję wybrać?</span></summary><p><span lang="en">ALTTER Business is for a company: it has the company panel with mail, documents, people, ads and your brand, and it works on your own Claude, ChatGPT or Gemini account. ALTTER Personal is for one person: it opens straight in a chat, the AI is included in the price, and it has projects, Workspace and Studio. They are two separate programs and two separate accounts.</span><span lang="pl">ALTTER Biznes jest dla firmy: ma panel Firma z pocztą, dokumentami, ludźmi, reklamami i marką, a pracuje na Twoim koncie Claude, ChatGPT albo Gemini. ALTTER Personal jest dla jednej osoby: otwiera się od razu w czacie, AI jest w cenie, a do tego masz projekty, Workspace i Studio. To dwa osobne programy i dwa osobne konta.</span></p></details>
+        <details><summary><span lang="en">How much does it cost?</span><span lang="pl">Ile to kosztuje?</span></summary><p><span lang="en">In both editions the first three days are free. ALTTER Business then costs 400 zł a month or 4000 zł a year; the phone app is included. ALTTER Personal costs 49, 99 or 249 zł a month (490, 990 or 2490 zł a year), depending on how much AI you need. You pay by card in the app.</span><span lang="pl">W obu wersjach pierwsze trzy dni są za darmo. ALTTER Biznes kosztuje potem 400 zł miesięcznie albo 4000 zł rocznie; aplikacja na telefon jest w cenie. ALTTER Personal kosztuje 49, 99 albo 249 zł miesięcznie (490, 990 albo 2490 zł rocznie), zależnie od tego, ile AI potrzebujesz. Płacisz kartą w aplikacji.</span></p></details>
         <details><summary><span lang="en">New computer or a fresh install: what about my plan?</span><span lang="pl">Nowy komputer albo ponowna instalacja: co z moim planem?</span></summary><p><span lang="en">Sign in with the same e-mail and password and the plan is back: the free days that were left, or the time you paid for. A plan works on one computer at a time, so the previous computer closes.</span><span lang="pl">Zaloguj się tym samym e-mailem i hasłem, a plan wraca: darmowe dni, które zostały, albo opłacony czas. Plan działa na jednym komputerze naraz, więc poprzedni komputer się zamknie.</span></p></details>
         <details><summary><span lang="en">Is ALTTER open source?</span><span lang="pl">Czy ALTTER jest open source?</span></summary><p><span lang="en">No. ALTTER is a regular, closed app made by one team. Earlier versions were published under AGPL-3.0 and stay under that licence; new versions are not open source.</span><span lang="pl">Nie. ALTTER to zwykła, zamknięta aplikacja rozwijana przez jeden zespół. Wcześniejsze wersje były opublikowane na licencji AGPL-3.0 i pod nią pozostają; nowe wersje nie są open source.</span></p></details>
         <details><summary><span lang="en">Where is my data?</span><span lang="pl">Gdzie są moje dane?</span></summary><p><span lang="en">On your computer. Chats, memory and files stay in a folder you pick. Your phone talks to your computer directly or through your own relay.</span><span lang="pl">Na Twoim komputerze. Czaty, pamięć i pliki zostają w wybranym przez Ciebie folderze. Telefon łączy się z komputerem bezpośrednio albo przez Twój własny relay.</span></p></details>
@@ -561,10 +638,7 @@
       <h2><span lang="en">Download it, write the first sentence, see what comes back.</span><span lang="pl">Pobierz, napisz pierwsze zdanie i zobacz, co wróci.</span></h2>
       <p class="sub"><span lang="en">The first three days are free.</span><span lang="pl">Pierwsze trzy dni są za darmo.</span></p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-Setup.exe"><svg><use href="#i-win"/></svg><span>Windows<small>.exe</small></span></a>
-        <a class="btn" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-arm64.dmg"><svg><use href="#i-apple"/></svg><span>Mac<small>Apple Silicon</small></span></a>
-        <a class="btn" href="https://github.com/QWTR/alter/releases/download/app/ALTTER-mac-x64.dmg"><svg><use href="#i-apple"/></svg><span>Mac<small>Intel</small></span></a>
-        <a class="btn" href="https://github.com/QWTR/alter/releases/latest/download/ALTTER.apk"><svg><use href="#i-android"/></svg><span>Android<small>.apk</small></span></a>
+        <a class="btn primary" href="#download"><span lang="en">Pick your edition and download</span><span lang="pl">Wybierz wersję i pobierz</span></a>
       </div>
     </div>
   </section>
